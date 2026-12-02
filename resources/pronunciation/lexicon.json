@@ -1,0 +1,129 @@
+{
+  "version": 1,
+  "entries": {
+    "file": {
+      "phonemes": "fˈaɪl",
+      "status": "candidate",
+      "provenance": "English file phoneme override; retained from the cumulative baseline."
+    },
+    "json": {
+      "phonemes": "dʒˈeɪsən",
+      "status": "candidate",
+      "provenance": "English Jason phoneme override for JSON; retained from the cumulative baseline."
+    },
+    "\\": {
+      "phonemes": "bˈækslæʃ",
+      "status": "candidate",
+      "provenance": "English backslash phoneme override for the literal separator; retained from the cumulative baseline."
+    },
+    "roadmap": {
+      "phonemes": "ɹˈoʊdmæp",
+      "status": "candidate",
+      "provenance": "Retained existing production override from kokoro_pronunciation.py."
+    },
+    "bug": {
+      "phonemes": "bˈʌɡ",
+      "status": "candidate",
+      "provenance": "Retained existing production override from kokoro_pronunciation.py."
+    },
+    "packaging": {
+      "phonemes": "pˈækɪdʒɪŋ",
+      "status": "candidate",
+      "provenance": {
+        "kind": "say",
+        "text": "packaging",
+        "language": "en-us"
+      }
+    },
+    "setup": {
+      "phonemes": "sˈɛɾʌp",
+      "status": "candidate",
+      "provenance": {
+        "kind": "say",
+        "text": "setup",
+        "language": "en-us"
+      }
+    },
+    "cache": {
+      "phonemes": "kˈæʃ",
+      "status": "candidate",
+      "provenance": {
+        "kind": "say",
+        "text": "cash",
+        "language": "en-us"
+      }
+    },
+    "github": {
+      "phonemes": "ɡˈɪt hˈʌb",
+      "status": "candidate",
+      "provenance": {
+        "kind": "say",
+        "text": "GitHub",
+        "language": "en-us"
+      }
+    },
+    "installation": {
+      "phonemes": "ˌɪnstəlˈeɪʃən",
+      "status": "candidate",
+      "provenance": {
+        "kind": "say",
+        "text": "installation",
+        "language": "en-us"
+      }
+    },
+    "steering": {
+      "phonemes": "stˈɪɹɪŋ",
+      "status": "candidate",
+      "provenance": {
+        "kind": "say",
+        "text": "steering",
+        "language": "en-us"
+      }
+    },
+    "voice": {
+      "phonemes": "vˈɔɪs",
+      "status": "candidate",
+      "provenance": {
+        "kind": "say",
+        "text": "voice",
+        "language": "en-us"
+      }
+    },
+    "repository": {
+      "phonemes": "ɹᵻpˈɑːzɪtˌɔːɹi",
+      "status": "candidate",
+      "provenance": {
+        "kind": "say",
+        "text": "repository",
+        "language": "en-us"
+      }
+    },
+    "lock file": {
+      "phonemes": "lˈɑːk fˈaɪl",
+      "status": "candidate",
+      "provenance": {
+        "kind": "say",
+        "text": "lock file",
+        "language": "en-us"
+      }
+    },
+    "lockfile": {
+      "phonemes": "lˈɑːk fˈaɪl",
+      "status": "candidate",
+      "provenance": {
+        "kind": "say",
+        "text": "lock file",
+        "language": "en-us"
+      }
+    },
+    "manifest": {
+      "phonemes": "mˈænɪfˌɛst",
+      "status": "candidate",
+      "provenance": {
+        "kind": "say",
+        "text": "manifest",
+        "language": "en-us"
+      }
+    }
+  }
+}

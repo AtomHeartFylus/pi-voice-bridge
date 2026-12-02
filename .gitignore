@@ -1,0 +1,26 @@
+node_modules/
+.cache/
+.local-test/
+samples/
+# Frozen packages and private development evidence stay local.
+dist/
+docs/evidence/
+__pycache__/
+*.py[cod]
+# Machine configuration, credentials, generated audio and logs.
+.pi/
+.env
+.env.*
+!.env.example
+voice-bridge.json
+*.wav
+*.mp3
+*.flac
+*.ogg
+*.m4a
+*.pcm
+*.log
+*.key
+*.pem
+.venv/
+venv/

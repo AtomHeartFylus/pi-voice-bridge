@@ -1,0 +1,92 @@
+{
+  "name": "pi-voice-bridge",
+  "version": "0.1.2",
+  "description": "Opt-in voice input and spoken replies for Pi with replaceable STT and TTS backends",
+  "license": "MIT",
+  "author": "Filippo Milanoli Turlotte",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/AtomHeartFylus/pi-voice-bridge.git"
+  },
+  "homepage": "https://github.com/AtomHeartFylus/pi-voice-bridge#readme",
+  "bugs": {
+    "url": "https://github.com/AtomHeartFylus/pi-voice-bridge/issues"
+  },
+  "keywords": [
+    "pi-package",
+    "pi-extension",
+    "voice-input",
+    "speech-to-text",
+    "text-to-speech",
+    "windows"
+  ],
+  "engines": {
+    "node": ">=24"
+  },
+  "peerDependencies": {
+    "@earendil-works/pi-coding-agent": "*",
+    "@earendil-works/pi-tui": "*"
+  },
+  "pi": {
+    "extensions": [
+      "./voice-review.ts"
+    ]
+  },
+  "files": [
+    "voice-review.ts",
+    "LICENSE",
+    "THIRD_PARTY_NOTICES.md",
+    "SECURITY.md",
+    "CONTRIBUTING.md",
+    "CHANGELOG.md",
+    "docs/installation.md",
+    "docs/configuration.md",
+    "assets/banner.png",
+    "docs/voice-steering.md",
+    "docs/voice-reader.md",
+    "docs/voice-settings.md",
+    "docs/backends.md",
+    "resources/pronunciation/lexicon.json",
+    "resources/pronunciation/README.md",
+    "spike/response-speech.mjs",
+    "spike/speech-segments.mjs",
+    "spike/voice-reply-tracker.mjs",
+    "spike/exocom-voice.mjs",
+    "spike/native-completion.mjs",
+    "spike/voice-steering.mjs",
+    "spike/orchestrator-reader.mjs",
+    "spike/orchestrator-finals.mjs",
+    "spike/stt-mic.mjs",
+    "spike/start-cue.mjs",
+    "spike/stt-core.mjs",
+    "spike/stt-backend.mjs",
+    "spike/stt-reference.mjs",
+    "spike/runtime-config.mjs",
+    "spike/backend-config.mjs",
+    "spike/voice-settings.mjs",
+    "spike/voice-settings-ui.mjs",
+    "spike/voice-config-ui.mjs",
+    "spike/voice-setup.mjs",
+    "spike/voice-diagnostics.mjs",
+    "spike/voice-doctor-ui.mjs",
+    "spike/voice-setup-process.mjs",
+    "spike/kokoro-speak.py",
+    "spike/kokoro_pronunciation.py",
+    "spike/voice-control-ipc.mjs",
+    "spike/voice-control-contract.mjs",
+    "spike/voice-hotkey.mjs",
+    "spike/voice-control-host.cs",
+    "spike/voice-launcher.cs",
+    "scripts/build-voice-control.mjs",
+    "scripts/build-voice-launchers.mjs",
+    "scripts/doctor.js",
+    "scripts/stt-runtime/package.json"
+  ],
+  "scripts": {
+    "doctor": "node scripts/doctor.js",
+    "test": "node scripts/run-tests.mjs hermetic",
+    "test:host": "node scripts/run-tests.mjs host",
+    "smoke:tts": "node spike/smoke-tts.js",
+    "smoke:stt": "node spike/stt-smoke.mjs"
+  }
+}

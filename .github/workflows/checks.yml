@@ -1,0 +1,36 @@
+name: Non-audio checks
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  hermetic:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    env:
+      PI_VOICE_PI_ROOT: ''
+      NPM_CONFIG_UPDATE_NOTIFIER: 'false'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '24.18.0'
+      # Pi supplies the SDK peers at runtime. The hermetic tests need no npm
+      # install, audio backend, model, microphone, playback or provider access.
+      - name: Hermetic Node tests
+        shell: pwsh
+        run: |
+          npm test
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Inspect npm package contents without creating an archive
+        shell: pwsh
+        run: |
+          npm pack --dry-run --ignore-scripts --json
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

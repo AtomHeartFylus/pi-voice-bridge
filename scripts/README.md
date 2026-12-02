@@ -1,0 +1,34 @@
+# Developer tools
+
+These are source-checkout tools, not a general-purpose installer. Use the
+[installation and verification guide](../docs/installation.md) for prerequisites,
+reviewed tool paths and the qualified Windows matrix. Do not execute a tool merely
+to discover what it does.
+
+| Tool | Purpose and effects |
+| --- | --- |
+| `doctor.js` | Static environment-bootstrap diagnosis; no adapter execution, inference or audio. Inside Pi, `/voice-bridge doctor` instead inspects that session's active snapshot. |
+| `verify-windows.mjs` | Integrated non-audio regression gate. Uses reviewed existing tools, temporary isolated profiles and an alternate Pi host copy; retains local receipts. Does not install missing prerequisites. |
+| `run-tests.mjs` | Complete, disjoint Node test selection: host-free `npm test` and real-host `npm run test:host`. Missing host prerequisites fail rather than silently skipping tests. |
+| `build-voice-control.mjs` | Builds the optional Windows control host with the existing local compiler; writes its marked `.cache/` output. Not required for F6/F7. |
+| `build-voice-launchers.mjs` | Builds optional launchers containing absolute local paths. Rebuild deliberately after moving their referenced runtime; do not copy executables between machines. |
+| `smoke-voice-control.mjs` | Optional native transport qualification using a distinct probe endpoint and fake capture/Pi boundaries. Starts real native processes but no microphone or speech playback; requires the reviewed control host. Keep it separate from ordinary unit tests. |
+| `stt-runtime/package.json` | Reference Windows STT runtime dependency manifest, not the bridge's package manifest. Installing those dependencies is a separate approved setup operation. |
+
+The full gate runs both Node suites before Python, two Pi API probes and offline
+package/loader checks (six stages). The GitHub workflow is a smaller host-free
+check, not this qualification matrix. See the
+[gate guide](../docs/installation.md#reproducible-windows-development-gate) for
+prerequisites and limits.
+
+The native transport smoke remains in place because the project's qualification
+workflow still uses it, regardless of whether it has been committed yet.
+
+Speech/model smoke commands live under [`spike/`](../spike/README.md); their real
+inference/playback effects differ from the non-audio gate. Packaging and real-Pi
+API checks live under `tests/` and are documented in the installation guide.
+
+Superseded one-off setup helpers, when archived, are retained byte-for-byte under
+`docs/evidence/archive/legacy-material-2026-11-25/` locally. They are historical
+material, not alternative current setup instructions. Use `/voice-bridge config`
+or the reviewed manual reference procedure instead.

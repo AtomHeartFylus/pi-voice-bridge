@@ -1,0 +1,14 @@
+{
+  "name": "pi-voice-bridge-stt-runtime",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "dependencies": {
+    "@handy-computer/recorder": "0.2.2",
+    "@handy-computer/recorder-win32-x64-msvc": "0.2.2",
+    "@koromix/koffi-win32-x64": "3.3.8",
+    "@transcribe-cpp/win32-x64-cpu-vulkan": "0.4.2",
+    "koffi": "3.3.8",
+    "transcribe-cpp": "0.4.2"
+  }
+}

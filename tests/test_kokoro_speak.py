@@ -1,0 +1,279 @@
+import importlib.util
+import io
+import json
+import pathlib
+import subprocess
+import sys
+import unittest
+from unittest import mock
+import wave
+
+PATH = pathlib.Path(__file__).resolve().parents[1] / 'spike' / 'kokoro-speak.py'
+
+def load():
+    spec = importlib.util.spec_from_file_location('kokoro_speak', PATH)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+class SpeakTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.m = load()
+
+    def run_request(self, data, synth_only=False, audio=([0.25, -0.5], 24000)):
+        events, calls = [], []
+        def runtime():
+            calls.append('runtime')
+            return object()
+        def synth(engine, text):
+            calls.append(('synth', text))
+            return audio
+        def play(wav):
+            self.assertEqual(events[-1], {'type': 'speaking'})
+            with wave.open(io.BytesIO(wav), 'rb') as w:
+                self.assertGreater(w.getnframes(), 0)
+            calls.append(('play', wav))
+        result = self.m.run(io.BytesIO(data), synth_only, runtime, synth, play, events.append)
+        return result, events, calls
+
+    def test_shipped_lexicon_is_used_case_insensitively_without_mutating_text(self):
+        lex = self.m.load_lexicon()
+        self.assertEqual(set(lex), {'file', 'json', '\\', 'packaging', 'setup', 'cache', 'github', 'roadmap', 'bug', 'installation', 'steering', 'voice', 'repository', 'lock file', 'lockfile', 'manifest'})
+        text = 'FILE JSON \\ PACKAGING Setup CACHE GitHub ROADMAP Bug Installation STEERING VOICE Repository LOCK FILE Lockfile Manifest pi-voice-bridge'
+        original = text
+        class Tokenizer:
+            vocab = set(''.join(lex.values()) + ' ')
+            def phonemize(self, value, lang):
+                return ' ' if value.isspace() else ''
+        class Engine:
+            tokenizer = Tokenizer()
+            def create(self, phonemes, **kwargs):
+                return phonemes, 24000
+        phonemes, rate = self.m.synthesize(Engine(), text)
+        self.assertEqual(text, original)
+        self.assertEqual(rate, 24000)
+        for value in lex.values():
+            self.assertIn(value, phonemes)
+
+    def test_batch_sequence_and_failure(self):
+        events, calls = [], []
+        def runtime():
+            calls.append('runtime')
+            return object()
+        def synth(engine, text):
+            calls.append(text)
+            return [0.25], 24000
+        def player(wav):
+            calls.append('play')
+            self.assertEqual(events[-1]['type'], 'speaking')
+            if calls.count('play') == 2:
+                raise ValueError('play failed')
+        data = b'{"segments":["uno","due"]}'
+        rc = self.m.run(io.BytesIO(data), runtime_fn=runtime, synth_fn=synth, player=player, emit_fn=events.append)
+        self.assertEqual(rc, 1)
+        self.assertEqual(calls, ['runtime', 'uno', 'play', 'due', 'play'])
+        self.assertEqual(events, [{'type':'synthesizing'}, {'type':'speaking','index':0}, {'type':'segment-done','index':0}, {'type':'speaking','index':1}, {'type':'error'}])
+        events.clear()
+        rc = self.m.run(io.BytesIO(data), runtime_fn=runtime, synth_fn=synth, player=lambda wav: None, emit_fn=events.append)
+        self.assertEqual(rc, 0)
+        self.assertEqual(events, [{'type':'synthesizing'}, {'type':'speaking','index':0}, {'type':'segment-done','index':0}, {'type':'speaking','index':1}, {'type':'segment-done','index':1}, {'type':'done'}])
+        events.clear()
+        rc = self.m.run(io.BytesIO(data), True, runtime_fn=runtime, synth_fn=synth, player=player, emit_fn=events.append)
+        self.assertEqual((rc, events), (1, [{'type':'error'}]))
+        for bad in [b'{"segments":[]}', b'{"segments":[1]}', b'{"segments":["x"],"extra":1}', b'{"segments":["x"],"segments":["y"]}', b'{"segments":["\\u0000"]}']:
+            with self.assertRaises(ValueError):
+                self.m.read_request(io.BytesIO(bad))
+
+    def test_requested_english_terms_preserve_literal_spans_and_word_boundaries(self):
+        lex = self.m.load_lexicon()
+        self.assertEqual(lex['lock file'], lex['lockfile'])
+        spec = importlib.util.spec_from_file_location('pronunciation_mapping', PATH.with_name('kokoro_pronunciation.py'))
+        helper = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(helper)
+        vocab = set('Z ' + ''.join(lex.values()))
+        native = lambda value: ' ' if value.isspace() else 'Z'
+        text = 'VOICE, repository; lock file, LOCKFILE e manifest in pi-voice-bridge.'
+        original = text
+        _, parts = helper.prepare(text, native, vocab, lex)
+        self.assertEqual(text, original)
+        self.assertEqual(''.join(part['raw'] for part in parts), original)
+        selected = [part for part in parts if part['kind'] == 'override']
+        self.assertEqual([part['raw'] for part in selected], ['VOICE', 'repository', 'lock file', 'LOCKFILE', 'manifest', 'voice'])
+        for part in selected:
+            self.assertEqual(text[part['start']:part['end']], part['raw'])
+            self.assertEqual(part['phonemes'], lex[part['raw'].lower()])
+        negative = 'invoice repositoryX submanifest lockfiles voiceover'
+        _, untouched = helper.prepare(negative, native, vocab, lex)
+        self.assertFalse(any(part['kind'] == 'override' for part in untouched))
+        self.assertEqual(''.join(part['raw'] for part in untouched), negative)
+
+    def test_valid_and_wav(self):
+        text = 'file JSON \\ e\r\nparole'
+        result, events, calls = self.run_request(json.dumps({'text': text}).encode())
+        self.assertEqual(result, 0)
+        self.assertEqual(events, [{'type':'synthesizing'}, {'type':'speaking'}, {'type':'done'}])
+        self.assertEqual(calls[1], ('synth', text))
+        with wave.open(io.BytesIO(calls[2][1]), 'rb') as w:
+            self.assertEqual((w.getnchannels(), w.getsampwidth(), w.getframerate(), w.getnframes()), (1, 2, 24000, 2))
+            self.assertEqual(w.readframes(2), b'\xff\x1f\x01\xc0')
+
+    def test_production_player_on_installed_python_without_audio(self):
+        import winsound
+        events = []
+        # Exercise the production default player, not an injected replacement.
+        # Only the final OS call is intercepted: no synthesis or actual sound.
+        with mock.patch.object(winsound, 'PlaySound') as native:
+            rc = self.m.run(io.BytesIO(b'{"text":"ciao"}'),
+                runtime_fn=lambda: object(), synth_fn=lambda engine, text: ([0.25, -0.5], 24000),
+                emit_fn=events.append)
+        self.assertEqual(rc, 0, events)
+        self.assertEqual(events, [{'type':'synthesizing'}, {'type':'speaking'}, {'type':'done'}])
+        native.assert_called_once()
+        wav, flags = native.call_args.args
+        self.assertEqual(flags, 0x16)  # MEMORY | NODEFAULT | NOSTOP; synchronous is zero.
+        self.assertFalse(flags & winsound.SND_ASYNC)
+        with wave.open(io.BytesIO(wav), 'rb') as w:
+            self.assertEqual((w.getnchannels(), w.getsampwidth(), w.getframerate(), w.getnframes()), (1, 2, 24000, 2))
+
+    def test_synthesis_only(self):
+        rc, events, calls = self.run_request(b'{"text":"ciao"}', True)
+        self.assertEqual(rc, 0)
+        self.assertEqual(events, [{'type':'synthesizing'}, {'type':'validated','sampleRate':24000,'frames':2}])
+        self.assertEqual(len(calls), 2)
+
+    def test_invalid_before_engine(self):
+        bad = [b'', b'\xff', b'{}', b'{"text":1}', b'{"text":""}', b'{"text":" "}',
+               b'{"text":"x","extra":0}', b'{"text":"x","text":"y"}',
+               b'{"text":"\\u0000"}', b'{"text":"\\u007f"}',
+               json.dumps({'text':'x'*4097}).encode(), b' '*32769]
+        for data in bad:
+            with self.subTest(data=data[:60]):
+                rc, events, calls = self.run_request(data)
+                self.assertEqual((rc, events, calls), (1, [{'type':'error'}], []))
+
+    def test_bounds(self):
+        self.assertEqual(self.run_request(json.dumps({'text':'x'*4096}).encode())[0], 0)
+        data = b'{"text":"x"}' + b' '*(32768-len(b'{"text":"x"}'))
+        self.assertEqual(self.run_request(data)[0], 0)
+        self.assertEqual(self.run_request(data+b' ')[0], 1)
+
+    def test_bad_audio(self):
+        class WrongShape(list): ndim = 2
+        for audio in [([],24000), ([0,0],24000), ([1.0],24000), ([-1.0],24000),
+                      ([float('nan')],24000), ([float('inf')],24000),
+                      ([0.5],22050), (WrongShape([0.2]),24000), ([0.000000001],24000)]:
+            with self.subTest(audio=audio):
+                rc, events, calls = self.run_request(b'{"text":"a"}', audio=audio)
+                self.assertEqual(rc, 1)
+                self.assertEqual(events, [{'type':'synthesizing'}, {'type':'error'}])
+                self.assertEqual(len(calls), 2)
+        class Huge:
+            ndim = 1
+            def __len__(self): return 7200001
+            def __iter__(self): raise AssertionError('must reject before iterating')
+        self.assertEqual(self.run_request(b'{"text":"a"}', audio=(Huge(),24000))[0], 1)
+
+    def test_max_frames_accepted(self):
+        import itertools
+        class Maximum:
+            ndim = 1
+            def __len__(self): return 7200000
+            def __iter__(self): return itertools.repeat(0.25, len(self))
+        wav, frames = self.m.encode_wav(Maximum(), 24000)
+        self.assertEqual(frames, 7200000)
+        self.assertEqual(len(wav), 14400044)
+
+    def test_engine_and_player_errors(self):
+        for position in ('runtime', 'synth', 'play'):
+            events = []
+            def fail(*args): raise RuntimeError('secret')
+            rc = self.m.run(io.BytesIO(b'{"text":"secret"}'), False,
+                fail if position == 'runtime' else lambda: None,
+                fail if position == 'synth' else lambda e,t: ([0.1],24000),
+                fail if position == 'play' else lambda w: None, events.append)
+            self.assertEqual(rc, 1)
+            self.assertEqual(events[-1], {'type':'error'})
+            self.assertNotIn('secret', repr(events))
+            self.assertEqual('speaking' in [x['type'] for x in events], position == 'play')
+
+    def test_bold_normalization_and_preservation(self):
+        cases = {
+            '**hello**': 'hello',
+            'A **hello, world!** B': 'A hello, world! B',
+            '**one****two**': 'onetwo',
+            '**a\nb**': 'a\nb',
+            '** a\nb **': '** a\nb **',
+            '2 ** 3 e 4 ** 5': '2 ** 3 e 4 ** 5',
+            '**usa `file` qui**': 'usa `file` qui',
+            '**`file`**': '`file`',
+            '**usa `**code**` qui**': 'usa `**code**` qui',
+            'plain ordinary text': 'plain ordinary text',
+            '2 ** 3': '2 ** 3',
+            '**unfinished': '**unfinished',
+            r'\**literal**': r'\**literal**',
+            r'**literal\**': r'**literal\**',
+            '`**code**` and **prose**': '`**code**` and prose',
+            '```python\n**code**\n``` **prose**': '```python\n**code**\n``` prose',
+        }
+        for source, expected in cases.items():
+            with self.subTest(source=source):
+                self.assertEqual(self.m.normalize_speech(source), expected)
+
+    def test_empty_after_normalization_rejected_before_engine(self):
+        self.assertEqual(self.m.normalize_speech('** **'), '** **')
+        with mock.patch.object(self.m, 'normalize_speech', return_value=' \n '):
+            rc, events, calls = self.run_request(b'{"text":"example"}')
+        self.assertEqual((rc, events, calls), (1, [{'type':'error'}], []))
+        # The original input limit applies before removing delimiters.
+        rc, events, calls = self.run_request(json.dumps({'text': '**' + 'x' * 4093 + '**'}).encode())
+        self.assertEqual((rc, events, calls), (1, [{'type':'error'}], []))
+
+    def test_bold_synthesis_helper_and_original_input(self):
+        class Tokenizer:
+            vocab = set(' abcdefghijklmnopqrstuvwxyzˈɪʒæəʃɹʊʌɡ.,ŋɛɾ')
+            def __init__(self): self.inputs = []
+            def phonemize(self, text, lang):
+                self.inputs.append((text, lang))
+                return text
+        class Fake:
+            def __init__(self): self.tokenizer = Tokenizer()
+            def create(self, phonemes, **kw):
+                self.called = (phonemes, kw)
+                return [0.1], 24000
+        k = Fake()
+        original = 'pre **packaging setup file JSON** post'
+        self.m.synthesize(k, original)
+        self.assertEqual(original, 'pre **packaging setup file JSON** post')
+        self.assertEqual(k.called[0], 'pre pˈækɪdʒɪŋ sˈɛɾʌp fˈaɪl dʒˈeɪsən post')
+        self.assertTrue(all('**' not in text and lang == 'it' for text, lang in k.tokenizer.inputs))
+        self.assertTrue(k.called[1]['is_phonemes'])
+
+    def test_helper_integration(self):
+        class Tokenizer:
+            vocab = set(' abcdefghijklmnopqrstuvwxyzˈɪʒæɪəʃɹʊ\\')
+            def phonemize(self, text, lang):
+                self.last_lang = lang
+                return 'abc' if text.strip() else ''
+        class Fake:
+            tokenizer = Tokenizer()
+            def create(self, phonemes, **kw):
+                self.called = phonemes, kw
+                return [0.1], 24000
+        k = Fake()
+        self.m.synthesize(k, r'ordinary file JSON \\')
+        self.assertIn('abc', k.called[0])
+        self.assertIn('fˈaɪl', k.called[0])
+        self.assertIn('dʒˈeɪsən', k.called[0])
+        self.assertIn('bˈækslæʃ', k.called[0])
+        self.assertEqual(k.called[1], {'voice':'im_nicola','lang':'it','speed':1.0,'is_phonemes':True})
+
+    def test_cli_help_invalid_unknown(self):
+        for args, data, rc, expected in [(['--help'], b'', 0, None), ([], b'not json', 1, {'type':'error'}), (['--bogus'], b'', 1, {'type':'error'})]:
+            p = subprocess.run([sys.executable, '-I', '-B', '-X', 'utf8', str(PATH), *args], input=data, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            self.assertEqual(p.returncode, rc, p.stderr)
+            if expected is not None:
+                self.assertEqual(json.loads(p.stdout), expected)
+                self.assertEqual(p.stderr, b'')
+
+if __name__ == '__main__': unittest.main()
