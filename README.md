@@ -79,6 +79,7 @@ modes do not provide the qualified voice-control workflow.
 - **Configure and activate:** Run `/voice-bridge config`, review the plan, then explicitly activate saved preferences as described above.
 - **Speak:** Start and stop a capture with F6 and F7, or execute `/voice` for a confirmed 10-second test. Neither is an audio-free diagnostic.
 - **Review:** Inspect/edit the unsent draft and send once when ready. Auto-send is off by default; optional [busy steering](docs/voice-steering.md) lets you dictate while Pi is working.
+- **See voice activity:** A small native Pi widget animates listening, processing and speaking using the current theme's colors, without replacing the editor or footer. These are state indicators, not live audio-level measurements.
 - **Listen:** Hear attributed voice replies without changing displayed text. [Long ordinary replies](docs/backends.md#long-ordinary-voice-replies) admit up to 65,536 UTF-16 units through bounded requests, without truncation. Interruption cancels their remainder, rather than acquiring persistent resume. The optional [Orchestrator reader](docs/voice-reader.md) separately reads eligible non-voice finals in order; it is off by default.
 - **Choose your backend:** Whisper + Silero and Kokoro/Nicola in Italian are reference adapters, not requirements. See the [backend contracts](docs/backends.md) before configuring an alternative.
 

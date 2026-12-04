@@ -160,7 +160,7 @@ test('spawn, stream and child failures do not leak arguments or free ownership b
 });
 
 test('batch progress and protocol failure retain ownership', async t => {
-  const f = await fixture(t), progress = [];
+  const f = await fixture(t), progress = [], states = [];
   let c;
   const spawn = () => {
     c = new EventEmitter(); c.stdout = new EventEmitter(); c.stdout.setEncoding = () => {};
@@ -168,12 +168,14 @@ test('batch progress and protocol failure retain ownership', async t => {
     f.children.push({child:c}); return c;
   };
   for (const v of [[], [''], ['x'.repeat(513)], Array(17).fill('x')]) assert.throws(() => f.api.startSpeechSegments(v));
-  const start = () => f.api.startSpeechSegments(['uno','due'], {spawn, onProgress:n => progress.push(n)});
+  const start = () => f.api.startSpeechSegments(['uno','due'], {spawn, onProgress:n => progress.push(n), onState: state => states.push(state)});
   let job = start(); assert.deepEqual(JSON.parse(c.input), {segments:['uno','due']});
   assert.throws(() => f.start('occupied'));
   c.stdout.emit('data', '{"type":"synthesizing"}\n{"type":"speaking","index":0}\n');
   assert.deepEqual(progress, []);
-  c.stdout.emit('data', '{"type":"segment-done","index":0}\n{"type":"speaking","index":1}\n{"type":"segment-done","index":1}\n{"type":"done"}\n');
+  c.stdout.emit('data', '{"type":"segment-done","index":0}\n');
+  assert.deepEqual(states, ['synthesizing', 'speaking', 'synthesizing'], 'completed playback must not look like speaking while the next segment is prepared');
+  c.stdout.emit('data', '{"type":"speaking","index":1}\n{"type":"segment-done","index":1}\n{"type":"done"}\n');
   f.close(c); assert.deepEqual(await job.closed, {ok:true,reason:'completed',completedSegments:2});
   assert.deepEqual(progress,[1,2]);
   job = start(); c.stdout.emit('data','{"type":"synthesizing"}\n{"type":"speaking","index":0}\n{"type":"segment-done","index":0}\n');

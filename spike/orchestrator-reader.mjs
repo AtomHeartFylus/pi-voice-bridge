@@ -22,7 +22,7 @@ function partition(text) {
 export function createOrchestratorReader({ speech, canPlay = () => true, onStatus = () => {}, onError = () => {} }) {
   const queue = [], ids = new Set(), holds = new Set();
   let active = null, disposed = false, waiting = false, sequence = 0;
-  const notify = () => { try { onStatus({ disposed, holds: [...holds], active: !!active, waiting, pendingMessages: queue.length }); } catch {} };
+  const notify = () => { try { onStatus({ disposed, holds: [...holds], active: !!active, phase: active?.phase, waiting, pendingMessages: queue.length }); } catch {} };
   const fail = (message) => { holds.add('error'); try { onError({ message: String(message).slice(0, 200) }); } catch {} notify(); };
   function snapshot() {
     return { disposed, holds: [...holds], active: !!active, waiting,
@@ -46,7 +46,7 @@ export function createOrchestratorReader({ speech, canPlay = () => true, onStatu
       if (item.cursor === item.segments.length) { queue.shift(); notify(); pump(); return; }
       const segments = [];
       for (let i = item.cursor; i < item.segments.length && segments.length < 16 && item.segments[i].trim(); i++) segments.push(item.segments[i]);
-      const state = { token: ++sequence, item, segments, acknowledged: 0, invalid: false, ticket: null };
+      const state = { token: ++sequence, item, segments, acknowledged: 0, invalid: false, ticket: null, phase: 'synthesizing' };
       active = state;
       const progress = count => {
         if (active !== state || state.invalid) return;
@@ -55,7 +55,10 @@ export function createOrchestratorReader({ speech, canPlay = () => true, onStatu
         }
         item.cursor += count - state.acknowledged; state.acknowledged = count; notify();
       };
-      state.ticket = speech.startSegments(segments, { onProgress: progress, onState: () => {} });
+      state.ticket = speech.startSegments(segments, { onProgress: progress, onState: phase => {
+        if (active !== state || state.invalid || state.stopping || disposed || !['synthesizing', 'speaking'].includes(phase)) return;
+        state.phase = phase; notify();
+      } });
       Promise.resolve(state.ticket.closed).then(result => close(state, result), e => close(state, { ok: false, reason: e?.message ?? e }));
       notify();
     } catch (e) { active = null; fail(e?.message ?? e); }

@@ -5,7 +5,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const expectedHost = ['exocom-voice-integration.host.test.js', 'exocom-voice.host.test.js', 'package-candidate-cli.host.test.js'];
+const expectedHost = ['exocom-voice-integration.host.test.js', 'exocom-voice.host.test.js', 'package-candidate-cli.host.test.js', 'voice-activity.host.test.js'];
 export function selectTests(names, mode) {
   if (!['hermetic', 'host'].includes(mode)) throw Error('Use: node scripts/run-tests.mjs hermetic|host');
   const all = names.filter(name => /^[^/\\]+\.test\.[^/\\]+$/.test(name)).sort();

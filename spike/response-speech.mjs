@@ -91,7 +91,7 @@ function startRequest(request, deps) {
         if (phase === 'starting' && line === '{"type":"synthesizing"}') { phase = 'synthesizing'; onState(phase); }
         else if (phase === 'synthesizing' && line === `{"type":"speaking","index":${completed}}` && completed < request.segments.length) { phase = 'speaking'; onState(phase); }
         else if (phase === 'speaking' && line === `{"type":"segment-done","index":${completed}}`) {
-          completed++; phase = 'synthesizing';
+          completed++; phase = 'synthesizing'; onState(phase);
           try { deps.onProgress?.(completed); } catch {}
         } else if (phase === 'synthesizing' && completed === request.segments.length && line === '{"type":"done"}') phase = 'done';
         else { fail('protocol'); return; }

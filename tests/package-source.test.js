@@ -25,6 +25,12 @@ test('ordinary long-reply segmentation is present in the distributable source sn
   assert.match(entry, /from ['"]\.\/spike\/speech-segments\.mjs['"]/u);
 });
 
+test('native voice activity renderer is included in the distributable source snapshot', () => {
+  assert.ok(manifest.files.includes('spike/voice-activity-widget.mjs'));
+  const entry = fs.readFileSync(path.join(root, 'voice-review.ts'), 'utf8');
+  assert.match(entry, /from ['"]\.\/spike\/voice-activity-widget\.mjs['"]/u);
+});
+
 test('package metadata identifies the repository and ships its safety and contribution guides', () => {
   assert.deepEqual(manifest.repository, { type: 'git', url: 'git+https://github.com/AtomHeartFylus/pi-voice-bridge.git' });
   assert.equal(manifest.homepage, 'https://github.com/AtomHeartFylus/pi-voice-bridge#readme');

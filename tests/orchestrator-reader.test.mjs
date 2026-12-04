@@ -19,6 +19,26 @@ const finish = (call, n = call.segments.length, ok = true, reason = 'done') => {
   call.resolve({ ok, reason, completedSegments: n });
 };
 
+test('activity status follows the owned speech ticket and ignores late or stopping callbacks', async () => {
+  const speech = fake(), statuses = [], r = createOrchestratorReader({ speech, onStatus: state => statuses.push(state) });
+  r.enqueue('first'); const first = speech.calls[0];
+  assert.equal(statuses.at(-1).phase, 'synthesizing', 'queued text alone is not speaking');
+  first.callbacks.onState('speaking');
+  assert.equal(statuses.at(-1).phase, 'speaking');
+  first.callbacks.onState('synthesizing');
+  assert.equal(statuses.at(-1).phase, 'synthesizing', 'between segments is not speaking');
+  const paused = r.pause('user');
+  const before = statuses.length;
+  first.callbacks.onState('speaking');
+  assert.equal(statuses.length, before, 'a stop request must fence stale activity immediately');
+  first.resolve({ ok: false, reason: 'cancelled', completedSegments: 0 }); await paused;
+  assert.equal(statuses.at(-1).phase, undefined);
+  r.resume('user'); assert.equal(speech.calls.length, 2);
+  const after = statuses.length; first.callbacks.onState('speaking');
+  assert.equal(statuses.length, after, 'old ticket cannot repaint a replacement');
+  finish(speech.calls[1]); await tick(); assert.equal(statuses.at(-1).active, false);
+});
+
 test('concurrent pause reasons stop the same reader ticket once', async () => {
   const speech = fake(), r = createOrchestratorReader({ speech });
   r.enqueue('hello');

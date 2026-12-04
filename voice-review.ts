@@ -14,6 +14,7 @@ import { openVoiceSettings } from './spike/voice-settings-ui.mjs';
 import { runtimeConfig } from './spike/runtime-config.mjs';
 import { BACKEND_ENV, parseBackendEnv } from './spike/backend-config.mjs';
 import { ORDINARY_SPEECH_LIMIT, planOrdinarySpeech } from './spike/speech-segments.mjs';
+import { createVoiceActivityWidget } from './spike/voice-activity-widget.mjs';
 
 const script = fileURLToPath(new URL('./spike/stt-mic.mjs', import.meta.url));
 // The process slot remains occupied until close, including across extension reloads.
@@ -92,11 +93,34 @@ export function install(pi: any, deps: any = {}) {
   };
   const ordinaryBusy = () => { const owner = slots[playbackSlotKey]; watchOrdinary(owner); return !!owner; };
   const readerEligible = (ctx: any) => !!(running && !settingsOpen && !slots[setupSlotKey] && readerEnabled && ttsEnabled && ctx?.mode === 'tui' && ctx.hasUI && ownerOK(ctx));
+  // Only VoiceBridge's own widgets are replaced. Pi's editor, footer and theme stay intact.
+  const activityWidgets = new Map<string, any>();
+  const setVoiceWidget = (key: string, ctx: any, text?: string, phase?: string) => {
+    const previous = activityWidgets.get(key);
+    previous?.activity?.dispose(); activityWidgets.delete(key);
+    if (previous && previous.ctx !== ctx) { try { previous.ctx.ui.setWidget(key, undefined); } catch {} }
+    let activity: any;
+    if (text !== undefined && phase && ctx.mode === 'tui' && ctx.hasUI && deps.truncateToWidth) {
+      activity = createVoiceActivityWidget(text, phase, { truncateToWidth: deps.truncateToWidth, ...deps.activityTimers });
+    }
+    if (text !== undefined) activityWidgets.set(key, { ctx, activity });
+    try { ctx.ui.setWidget(key, activity?.factory ?? (text === undefined ? undefined : [text])); }
+    catch { activity?.dispose(); activityWidgets.delete(key); }
+  };
+  const clearActivityWidgets = () => {
+    for (const [key, owner] of activityWidgets) {
+      owner.activity?.dispose();
+      try { owner.ctx.ui.setWidget(key, undefined); } catch {}
+    }
+    activityWidgets.clear();
+  };
   const reader = createOrchestratorReader({ speech,
     canPlay: () => readerEligible(readerContext) && readerContext.sessionManager.getSessionId() === readerSession && !active && !slots[slotKey] && !pendingListen && !pendingTranscript && !playback && !ordinaryBusy(),
     onStatus: (state: any) => {
       if (!running || !readerEnabled || !readerContext?.hasUI) return;
       try { readerContext.ui.setStatus('voice-reader', state.pendingMessages ? `Reading: ${state.pendingMessages} replies${state.holds.length ? ' paused (' + state.holds.join(', ') + ')' : ''}` : undefined); } catch {}
+      const phase = state.active && !state.holds.length ? (state.phase === 'speaking' ? 'speaking' : 'preparing') : undefined;
+      setVoiceWidget('voice-reader', readerContext, !state.active ? undefined : state.holds.length ? 'Reading paused — waiting for audio to close…' : state.phase === 'speaking' ? 'Reading response (Esc pauses, F6 to speak)' : 'Preparing speech with configured backend (Esc pauses, F6 to speak)', phase);
     },
     onError: (error: any) => { try { readerContext?.ui.notify(`Reading paused: ${error.message}. Remaining text preserved; use /voice resume to retry.`, 'warning'); } catch {} },
   });
@@ -174,8 +198,8 @@ export function install(pi: any, deps: any = {}) {
       } catch { if (epoch === bindingEpoch) { bindFailed = true; preserveLocalTranscriptOnControlFailure(); notify({ ctx }, 'External voice control unavailable: endpoint already occupied or startup error.', 'warning'); } }
     });
   };
-  const status = (op: any, text?: string) => {
-    try { op.ctx.ui.setWidget('voice-review', text === undefined ? undefined : [text]); } catch {}
+  const status = (op: any, text?: string, phase?: string) => {
+    setVoiceWidget('voice-review', op.ctx, text, phase);
     try { op.ctx.ui.setStatus('voice-review', text); } catch {}
   };
   const notify = (op: any, text: string, kind = 'info') => { try { op.ctx.ui.notify(text, kind); } catch {} };
@@ -268,7 +292,7 @@ export function install(pi: any, deps: any = {}) {
         const callbacks: any = { onState: (phase: string) => {
           if (op.invalid || op.finished || op.ticketState !== state) return;
           if (!current()) { interruptSpeech(ctx); return; }
-          status(op, phase === 'speaking' ? 'Reading response (Esc stops, F6 to speak)' : 'Preparing speech with configured backend (Esc stops, F6 to speak)');
+          status(op, phase === 'speaking' ? 'Reading response (Esc stops, F6 to speak)' : 'Preparing speech with configured backend (Esc stops, F6 to speak)', phase === 'speaking' ? 'speaking' : 'preparing');
         } };
         if (segments) callbacks.onProgress = (count: number) => {
           if (op.invalid || op.finished || op.ticketState !== state) return;
@@ -297,7 +321,7 @@ export function install(pi: any, deps: any = {}) {
       } catch { op.awaitingClose = false; finish({ ok: false, reason: 'startup' }); }
     };
     playback = op; slots[playbackSlotKey] = op;
-    status(op, 'Preparing speech with configured backend (Esc stops, F6 to speak)');
+    status(op, 'Preparing speech with configured backend (Esc stops, F6 to speak)', 'preparing');
     begin(plan ? plan.batches[0] : undefined);
   };
   const drainSpeech = () => {
@@ -462,6 +486,7 @@ export function install(pi: any, deps: any = {}) {
   // Listeners run before editor shortcuts. Handle active-operation controls here,
   // consume only those controls, and leave all ordinary input to Pi's editor.
   pi.on('session_start', (_event: any, ctx: any) => {
+    clearActivityWidgets();
     abortConfiguration();
     bindingEnabled = false; bindingCtx = null; offOwner?.(); offOwner = null; revokeIntent(); void closeBinding(); bindFailed = false;
     cancel(); dropTranscript(); clearSpeechQueue(); replies.invalidate(); exocomReplies.invalidate(); pendingListen = null; pendingEdit = null;
@@ -629,6 +654,7 @@ export function install(pi: any, deps: any = {}) {
     running = false; cancel(); dropTranscript(); clearSpeechQueue(); replies.invalidate(); exocomReplies.invalidate(); pendingListen = null; pendingEdit = null; ++terminalGeneration;
     if (active) status(active);
     if (playback) { playback.invalid = true; status(playback); }
+    clearActivityWidgets();
     const ordinary = slots[playbackSlotKey] ?? playback;
     if (ordinary?.version === 1 && typeof ordinary.stop === 'function') void Promise.resolve(ordinary.stop()).catch(() => {});
     else void speech.stop();
@@ -732,7 +758,7 @@ export function install(pi: any, deps: any = {}) {
     const op: any = { child, ctx, manual, remote, autoSend: manual && settings.autoSend, maxSeconds: settings.maxSeconds, controller: new AbortController(), invalid: false, phase: 'warm', result: null, session, leaf, steering, bindingEpoch, scope: steering ? (remote?.scope ?? createSteeringCaptureScope(ctx)) : createExocomCaptureScope(ctx) };
     active = op; slots[slotKey] = op;
     const timer = setTimeout(() => cancel(op), operationLifetimeMs(manual, op.maxSeconds));
-    status(op, 'Preparing speech backend — microphone not yet active');
+    status(op, 'Preparing speech backend — microphone not yet active', 'preparing');
     child.on('error', () => cancel(op));
     child.on('disconnect', () => { if (!op.result) cancel(op); });
     child.on('message', (message: any) => {
@@ -741,7 +767,7 @@ export function install(pi: any, deps: any = {}) {
         if (!safe(op)) { cancel(op); return; }
         if (manual) {
           op.phase = 'starting';
-          status(op, 'Opening microphone…');
+          status(op, 'Opening microphone…', 'preparing');
           send(op, { type: 'record', maxSeconds: op.maxSeconds });
         } else {
           op.phase = 'dialog'; status(op, 'Waiting for microphone confirmation');
@@ -758,7 +784,7 @@ export function install(pi: any, deps: any = {}) {
         if (!safe(op)) { cancel(op); return; }
         op.phase = 'recording';
         if (op.remote) settleIntent(op.remote, 'recording');
-        status(op, `Listening${op.steering ? ' — steering dictation' : ''} — F7 finishes${op.autoSend ? ' and sends' : ''}, Esc cancels (max ${op.maxSeconds} s)`);
+        status(op, `Listening${op.steering ? ' — steering dictation' : ''} — F7 finishes${op.autoSend ? ' and sends' : ''}, Esc cancels (max ${op.maxSeconds} s)`, 'listening');
       } else if (manual && ['recording', 'finishing', 'processing'].includes(op.phase) && message?.type === 'cue-warning' && Object.keys(message).length === 1) {
         // Playback is only a readiness hint. A delayed warning must not discard valid audio.
         if (!op.cueWarningShown && !op.result) {
@@ -769,7 +795,7 @@ export function install(pi: any, deps: any = {}) {
         (message.reason === 'timeout' || (message.reason === 'manual' && op.phase === 'finishing'))) {
         if (!safe(op)) { cancel(op); return; }
         op.phase = 'processing';
-        status(op, `${message.reason === 'timeout' ? 'Maximum time reached — ' : ''}Transcribing${op.autoSend ? ' — then automatic submission' : ''}…`);
+        status(op, `${message.reason === 'timeout' ? 'Maximum time reached — ' : ''}Transcribing${op.autoSend ? ' — then automatic submission' : ''}…`, 'transcribing');
       } else if ((manual ? op.phase === 'processing' : op.phase === 'capture') && !op.result && message?.type === 'result' && Object.keys(message).length === 2 && validText(message.text)) {
         op.result = { text: message.text };
       } else if ((manual ? op.phase === 'processing' : op.phase === 'capture') && !op.result && message?.type === 'no-speech' && Object.keys(message).length === 1) {
@@ -1030,8 +1056,8 @@ export function install(pi: any, deps: any = {}) {
   } });
 }
 export default async function (pi: any) {
-  const { isKeyRelease, isKeyRepeat, matchesKey } = await import('@earendil-works/pi-tui');
+  const { isKeyRelease, isKeyRepeat, matchesKey, truncateToWidth } = await import('@earendil-works/pi-tui');
   const { getAgentDir } = await import('@earendil-works/pi-coding-agent');
   const settingsStore = createVoiceSettingsStore({ file: path.join(getAgentDir(), 'voice-bridge.json') });
-  install(pi, { isKeyRelease, isKeyRepeat, matchesKey, settingsStore });
+  install(pi, { isKeyRelease, isKeyRepeat, matchesKey, truncateToWidth, settingsStore });
 }

@@ -10,6 +10,8 @@ set is declared by [package.json](../package.json); the Pi entry point remains
 - `stt-*` and `start-cue.mjs`: capture, STT contracts and reference recognition.
 - `response-speech.mjs`, reply trackers, reader/final and steering modules: playback,
   attribution, queueing and Pi lifecycle integration.
+- `voice-activity-widget.mjs`: theme-neutral, state-driven activity rendering in Pi's
+  existing widget area; no audio telemetry or device access.
 - Runtime/backend/settings/config/setup/diagnostic modules: configuration, approved
   setup, static checks and safe resource ownership.
 - `kokoro-speak.py` and `kokoro_pronunciation.py`: reference synthesis/playback and

@@ -32,6 +32,27 @@ without review, starting the model and potentially tools under the session's exi
 unclear, inspect the session before sending again. VoiceBridge does not retry automatically or
 create a replacement draft after an uncertain send.
 
+## Activity feedback in Pi
+
+VoiceBridge uses Pi's standard widget area above the editor, without replacing the
+editor or footer, changing themes, or starting audio just to display activity.
+The current theme supplies the indicator colors.
+
+- **Listening:** a moving wave starts only after the manual recorder acknowledges
+  recording. Preparation and opening the microphone have a separate progress indicator.
+- **Transcribing / Preparing speech:** a progress animation distinguishes processing
+  from capture and playback. The confirmed `/voice` test retains its combined
+  recording/transcribing status because that path does not report separate phases.
+- **Reading response:** a pulse follows the speech adapter's `speaking` status,
+  including in the optional reader. Completed segments return to preparation while
+  the next segment is pending.
+
+These are **state animations, not live audio-level measurements**. They do not prove
+that sound is audible or that a device has been released. Stop/cancel requests replace
+the animation with closure-wait feedback; operation completion removes it or restores
+the draft badge. Session shutdown disposes animation timers. Long status labels are
+clipped only for terminal width; conversation and speech text are unchanged.
+
 ## Cancel or switch from playback to capture
 
 - During capture or transcription, **Esc** or ordinary editor input cancels and discards the

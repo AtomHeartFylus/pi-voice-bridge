@@ -49,6 +49,7 @@
     "resources/pronunciation/lexicon.json",
     "resources/pronunciation/README.md",
     "spike/response-speech.mjs",
+    "spike/voice-activity-widget.mjs",
     "spike/speech-segments.mjs",
     "spike/voice-reply-tracker.mjs",
     "spike/exocom-voice.mjs",
