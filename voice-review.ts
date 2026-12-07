@@ -396,18 +396,19 @@ export function install(pi: any, deps: any = {}) {
     if (!running || edit.generation !== terminalGeneration) return;
     replies.editDraft(edit.before, edit.ctx.ui.getEditorText(), edit.ctx); showDraft(edit.ctx);
   };
-  const interruptSpeech = (ctx: any) => {
+  const interruptSpeech = (ctx: any): boolean => {
     // Ordinary input/turn/wake must not truncate the independent final-reader queue.
     const ordinary = slots[playbackSlotKey] ?? playback;
-    if (reader.snapshot().active || (!ordinary && readerAdmissible(ctx))) return;
+    if (reader.snapshot().active || (!ordinary && readerAdmissible(ctx))) return false;
     watchOrdinary(ordinary);
-    if (!ordinary && !speech.busy()) return;
+    if (ordinary ? ordinary.version !== 1 || typeof ordinary.stop !== 'function' : !speech.busy()) return false;
     if (!active) status({ ctx }, 'Playback stop requested — waiting for audio to close…');
     void (async () => {
       let confirmed = false;
-      try { confirmed = ordinary ? (ordinary.version === 1 && typeof ordinary.stop === 'function' ? await ordinary.stop() : false) : await speech.stop(); } catch {}
+      try { confirmed = ordinary ? await ordinary.stop() : await speech.stop(); } catch {}
       if (!confirmed && running && !active && !pendingListen) notify({ ctx }, 'Playback stop not confirmed; a new capture remains blocked.', 'warning');
     })();
+    return true; // An allowed stop was requested; this is not proof of actual closure.
   };
   const cancel = (op = active) => {
     if (!op || active !== op || op.invalid) return;
@@ -573,9 +574,11 @@ export function install(pi: any, deps: any = {}) {
           }
         }
         if (escape) {
-          const owned = !!playback || ordinaryBusy() || speech.busy() || replies.draftText(ctx) !== undefined;
-          clearSpeechQueue(); replies.invalidate(); interruptSpeech(ctx); showDraft(ctx);
-          if (owned) return { consume: true };
+          // Inherited busy audio is a reuse barrier, not Esc ownership when we cannot stop it.
+          const owned = reader.snapshot().active || replies.draftText(ctx) !== undefined;
+          clearSpeechQueue(); replies.invalidate();
+          const stopping = interruptSpeech(ctx); showDraft(ctx);
+          if (owned || stopping) return { consume: true };
           return;
         }
         clearSpeechQueue();
