@@ -4,27 +4,52 @@
     "file": {
       "phonemes": "fˈaɪl",
       "status": "candidate",
-      "provenance": "English file phoneme override; retained from the cumulative baseline."
+      "provenance": {
+        "kind": "say",
+        "text": "file",
+        "language": "en-us",
+        "note": "English file phoneme override; retained from the cumulative baseline."
+      }
     },
     "json": {
       "phonemes": "dʒˈeɪsən",
       "status": "candidate",
-      "provenance": "English Jason phoneme override for JSON; retained from the cumulative baseline."
+      "provenance": {
+        "kind": "say",
+        "text": "Jason",
+        "language": "en-us",
+        "note": "English Jason phoneme override for JSON; retained from the cumulative baseline."
+      }
     },
     "\\": {
       "phonemes": "bˈækslæʃ",
       "status": "candidate",
-      "provenance": "English backslash phoneme override for the literal separator; retained from the cumulative baseline."
+      "provenance": {
+        "kind": "say",
+        "text": "backslash",
+        "language": "en-us",
+        "note": "English backslash phoneme override for the literal separator; retained from the cumulative baseline."
+      }
     },
     "roadmap": {
       "phonemes": "ɹˈoʊdmæp",
       "status": "candidate",
-      "provenance": "Retained existing production override from kokoro_pronunciation.py."
+      "provenance": {
+        "kind": "say",
+        "text": "roadmap",
+        "language": "en-us",
+        "note": "Retained existing production override from kokoro_pronunciation.py."
+      }
     },
     "bug": {
       "phonemes": "bˈʌɡ",
       "status": "candidate",
-      "provenance": "Retained existing production override from kokoro_pronunciation.py."
+      "provenance": {
+        "kind": "say",
+        "text": "bug",
+        "language": "en-us",
+        "note": "Retained existing production override from kokoro_pronunciation.py."
+      }
     },
     "packaging": {
       "phonemes": "pˈækɪdʒɪŋ",

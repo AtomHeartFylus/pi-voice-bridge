@@ -1,5 +1,40 @@
 # Changelog
 
+## 0.1.3
+
+- Make the optional final-response reader and Windows remote control usable in
+  ordinary Pi sessions without a persona or coordination extension. Reader
+  permission and explicit process selection remain separate opt-ins: reading
+  requires restarting with raw `--voice-reader on`; saved ON plus `/reload` alone
+  cannot select an unflagged process, and saved OFF wins. Selection survives
+  conversation switches within that process; no in-session activation toggle.
+- Introduce `--voice-reader` / `finalReaderEnabled` and `--voice-control` /
+  `remoteControlEnabled`. Legacy persona-scoped mode values remain readable but
+  inert; they never grant broader reading or control consent.
+- Let current-branch finals overtake foreign-held finals without moving text
+  between contexts. Bound each reader/collector queue to 64 replies and 262,144
+  UTF-16 text units, with visible oldest-waiting eviction or whole-final rejection;
+  never evict active playback or truncate conversation text. Bound recent dedup
+  history to 512 anchors per module; this is not permanent exactly-once delivery.
+- Remove built-in personal coordination/completion protocols and their special
+  exceptions while preserving session/branch/editor freshness, attributed ordinary
+  replies, explicit cancellation and confirmed audio/process ownership.
+- Keep Pi's Esc interrupt available when the reader has only paused, held or
+  awaiting-provenance work; only an active reader speech operation consumes it.
+  Wake eligible speech after settings, diagnostics or setup closes, without
+  clearing voluntary or safety holds.
+- Add reviewed English and Italian reference-backend wizard presets, with English
+  listed first for a new backend. Preserve existing choices and the reference
+  adapters' Italian fallback when no language option is supplied.
+- Add theme-neutral native listening, processing and speaking activity widgets,
+  driven by acknowledged states rather than measured audio levels.
+- Improve npm-first installation and usage documentation; add actual-Pi UI demos
+  with explicit simulated-audio/model disclosures.
+- Make the developer STT smoke accept explicit portable inputs and remove legacy
+  private-evidence synthesis code from the distributed pronunciation module.
+- Extend the technical pronunciation lexicon and retain candidate/listening
+  provenance separately from automated format and matching checks.
+
 ## 0.1.2
 
 - Opt-in capture with review/edit of an unsent draft, cancellation and attributed

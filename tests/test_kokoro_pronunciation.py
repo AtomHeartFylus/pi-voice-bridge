@@ -1,10 +1,13 @@
+import ast
 import importlib.util
 import pathlib
 import unittest
 
-spec = importlib.util.spec_from_file_location('spike', pathlib.Path(__file__).resolve().parents[1] / 'spike/kokoro_pronunciation.py')
+SOURCE = pathlib.Path(__file__).resolve().parents[1] / 'spike/kokoro_pronunciation.py'
+spec = importlib.util.spec_from_file_location('spike', SOURCE)
 spike = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(spike)
+TEXT = r'Il percorso C:\progetti contiene un file JSON.'
 VOCAB = set('abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_ ,.!?\'"\\:\nàèéˈɪʒɪəsæʃɹʊ')
 
 
@@ -14,7 +17,7 @@ def native(text):
 
 class PreparationTests(unittest.TestCase):
     def test_original_partition_and_overrides(self):
-        text = spike.TEXT
+        text = TEXT
         result, parts = spike.prepare(text, native, VOCAB)
         self.assertEqual(text, r'Il percorso C:\progetti contiene un file JSON.')
         self.assertEqual(''.join(p['raw'] for p in parts), text)
@@ -153,7 +156,7 @@ class PreparationTests(unittest.TestCase):
                 spike.prepare('unmatched', native, VOCAB, overrides)
 
     def test_explicit_default_equivalence(self):
-        for text in (spike.TEXT, 'FILE json', r'x\\y', 'nothing'):
+        for text in (TEXT, 'FILE json', r'x\\y', 'nothing'):
             with self.subTest(text=text):
                 self.assertEqual(spike.prepare(text, native, VOCAB),
                                  spike.prepare(text, native, VOCAB, dict(spike.OVERRIDES)))
@@ -190,6 +193,29 @@ class PreparationTests(unittest.TestCase):
                 spike.prepare('file', native, VOCAB, overrides)
         with self.assertRaises(ValueError):
             spike.prepare('none', lambda _: '☃', VOCAB)
+
+
+class ShippedModuleScopeTests(unittest.TestCase):
+    def test_module_is_a_pure_library_without_private_evidence_cli(self):
+        source = SOURCE.read_text(encoding='utf-8')
+        tree = ast.parse(source)
+        top_level = {node.name for node in tree.body if isinstance(node, ast.FunctionDef)}
+        self.assertEqual(top_level, {'validate', '_ascii_lower', 'compile_overrides', 'prepare', 'synthesize'})
+        self.assertFalse(hasattr(spike, 'main'))
+        self.assertFalse(hasattr(spike, 'TEXT'))
+        imports = [alias.name for node in tree.body if isinstance(node, ast.Import) for alias in node.names]
+        imports += [node.module for node in tree.body if isinstance(node, ast.ImportFrom)]
+        self.assertEqual(imports, ['re'])
+        names = {node.id for node in ast.walk(tree) if isinstance(node, ast.Name)}
+        self.assertNotIn('__name__', names)
+        literals = [node.value for node in ast.walk(tree) if isinstance(node, ast.Constant) and isinstance(node.value, str)]
+        for private in ('docs/evidence', '.local-test', '.cache/kokoro', 'smoke-report', 'tecnico-'):
+            self.assertFalse([value for value in literals if private in value], private)
+
+    def test_public_behavior_surface_is_retained(self):
+        for name in ('prepare', 'validate', 'compile_overrides', 'synthesize', 'OVERRIDES'):
+            self.assertTrue(hasattr(spike, name), name)
+        self.assertEqual(spike.OVERRIDES['json'], 'dʒˈeɪsən')
 
 
 if __name__ == '__main__':

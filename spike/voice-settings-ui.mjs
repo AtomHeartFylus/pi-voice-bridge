@@ -5,13 +5,14 @@ const fields = [
   ['sttEnabled', 'bool', 'STT permission; does not open microphone; reload required'],
   ['autoSend', 'bool', 'next capture only'],
   ['maxSeconds', 'number', '1–300 seconds; next capture only'],
-  ['orchestratorEnabled', 'bool', 'reload required'],
+  ['remoteControlEnabled', 'bool', 'Windows remote-control permission for this user; a process also needs --voice-control on to bind a receiver; OFF always wins; reload required'],
   ['ttsEnabled', 'bool', 'TTS permission, not automatic reader; reload required'],
-  ['readerEnabled', 'bool', 'automatic finals require TTS and orchestrator ownership; reload required'],
+  ['finalReaderEnabled', 'bool', 'USER-scope permission, not automatic reading: ALL assistant finals are read aloud only in a Pi process launched/restarted with --voice-reader on (saved ON + /reload cannot select it); deliberate opt-in, needs TTS; OFF always wins; backend setup and legacy readerEnabled never enable it; reload required'],
   ['busySteering', 'bool', 'reload required'],
   ...['sttRuntime', 'sttModels', 'kokoroDir', 'python', 'controlHost', 'sttAdapter', 'ttsCommand'].map(k => [k, 'path', 'absolute path; reload required']),
   ...['ttsArgs', 'sttOptions', 'ttsOptions'].map(k => [k, 'json', 'JSON array or object; reload required']),
 ];
+const LEGACY_KEYS = ['readerEnabled', 'orchestratorEnabled'];
 const show = value => value === undefined ? 'INHERIT' : JSON.stringify(value);
 const fieldNames = new Set(fields.map(([key]) => key));
 function saveFailure(error) {
@@ -34,7 +35,8 @@ export async function openVoiceSettings(ctx, { file, active, saved, save }) {
   const draft = {};
   for (;;) {
     const rows = fields.map(([key, , note]) => `${key} | active: ${show(active[key])} | stored: ${show(saved[key])} | draft: ${Object.hasOwn(draft, key) ? (draft[key] === null ? 'INHERIT' : show(draft[key])) : '—'} | ${note}`);
-    const selection = await ctx.ui.select(`Voice settings — USER scope, all projects\n${file}\nJSON preferences: explicit reload required for modes and paths.\nOptions and argv are visible here; not credential storage.\n.mjs code updates: start a new Pi process; /reload does not guarantee fresh code.`, [...rows, 'Save', 'Cancel']);
+    const legacy = LEGACY_KEYS.filter(key => Object.hasOwn(saved, key));
+    const selection = await ctx.ui.select(`Voice settings — USER scope, all projects\n${file}\nSaved values apply to current and future Pi sessions of this user (modes after reload).\n${legacy.length ? `Stored legacy ${legacy.join('/')}: inert, kept as-is, never enables final reading or control.\n` : ''}JSON preferences: explicit reload required for modes and paths.\nOptions and argv are visible here; not credential storage.\n.mjs code updates: start a new Pi process; /reload does not guarantee fresh code.`, [...rows, 'Save', 'Cancel']);
     if (selection === undefined || selection === 'Cancel') return;
     if (selection === 'Save') {
       if (!Object.keys(draft).length) return;

@@ -13,7 +13,7 @@ private historical evidence. Start with the project [README](../README.md).
 | [backends.md](backends.md) | Replaceable STT/TTS contracts, options, trust and privacy boundaries. |
 | [voice-settings.md](voice-settings.md) | User-scoped preferences, precedence, concurrent edits and reload semantics. |
 | [voice-steering.md](voice-steering.md) | Optional dictation while Pi is working. |
-| [voice-reader.md](voice-reader.md) | Optional Orchestrator reader, queues, interruption and resumption. |
+| [voice-reader.md](voice-reader.md) | Optional final-response reader, queues, interruption and resumption. |
 | [Pronunciation resources](../resources/pronunciation/README.md) | Reference Italian lexicon and candidate-versus-accepted pronunciation status. |
 | [Third-party notices](../THIRD_PARTY_NOTICES.md) | Separate engine, model and voice licensing considerations. |
 

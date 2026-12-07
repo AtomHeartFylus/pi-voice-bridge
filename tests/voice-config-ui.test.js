@@ -22,12 +22,16 @@ test('TTS-only explains ordinary typed-reply limitations before backend paths or
 });
 
 for (const [name, speechContext, snapshot, pending] of [
- ['plain Pi', {}, 'no verified Orchestrator owner', false],
+ ['plain Pi', {}, 'active runtime unavailable', false],
  ['reader off', {ownerVerified:true,runtimeAvailable:true,activeReader:false,activeTts:true}, 'reader not active', false],
  ['reader on', {ownerVerified:true,runtimeAvailable:true,activeReader:true,activeTts:true}, 'reader enabled with active TTS', false],
  ['runtime unavailable', {ownerVerified:true,runtimeAvailable:false,activeReader:true,activeTts:true}, 'active runtime unavailable', false],
  ['unavailable runtime with desired reader', {ownerVerified:true,runtimeAvailable:false,activeReader:false,activeTts:false,desiredReader:true}, 'active runtime unavailable', false],
- ['pending reader', {ownerVerified:true,runtimeAvailable:true,activeReader:false,activeTts:true,desiredReader:true}, 'reader not active', true],
+ ['pending reader', {ownerVerified:true,runtimeAvailable:true,activeReader:false,activeTts:true,desiredReader:true,readerSelected:true}, 'reader not active', true],
+ ['unselected process', {runtimeAvailable:true,activeReader:false,activeTts:true,desiredReader:false,readerSelected:false}, 'reader not active; process not selected', false],
+ ['selected but not active', {runtimeAvailable:true,activeReader:false,activeTts:true,desiredReader:false,readerSelected:true}, 'reader not active; process selected', false],
+ ['selected and active', {runtimeAvailable:true,activeReader:true,activeTts:true,desiredReader:true,readerSelected:true}, 'reader enabled with active TTS', false],
+ ['pending reader and inactive TTS share one line', {runtimeAvailable:true,activeReader:false,activeTts:false,desiredReader:true,readerSelected:true}, 'reader not active', true],
  ['TTS off', {ownerVerified:true,runtimeAvailable:true,activeReader:true,activeTts:false}, 'reader not active', false],
 ]) test(`TTS disclosure snapshot: ${name}`, async () => {
  const r=await run([...paths.customTTS,true],{callbacks:{speechContext}});
@@ -103,6 +107,152 @@ for (const [name, inputs] of Object.entries(paths)) {
   }
  });
 }
+for (const [label, expected] of [
+ ['English', {language:'en'}],
+ ['Italian', {language:'it'}],
+]) for (const backend of [LABELS.existing,LABELS.install]) test(`Whisper ${backend}: ${label} is reviewed and saved without JSON editing`, async () => {
+ const inputs=[LABELS.stt,backend,'/runtime',backend===LABELS.install?'/npm.js':'/models',label];
+ const r=await run([...inputs,true]);
+ assert.deepEqual(r.result.sttOptions,expected);
+ assert.equal(r.result.sttAdapter,null);
+ assert.equal(r.result.ttsEnabled,false);
+ assert.equal(r.dialogs.some(d=>d[0]==='editor'),false);
+ const menu=r.dialogs.find(d=>d[0]==='select' && d[2].includes(label));
+ assert.ok(menu); assert.equal(menu[2][0],'English','English is first for a new reference backend');
+ assert.match(menu[1],/Whisper language presets/);
+ const review=r.dialogs.filter(d=>d[1].startsWith('Review setup plan')).map(d=>d[1]).join('\n');
+ assert.ok(review.includes(`"language": "${expected.language}"`));
+ assert.deepEqual(r.events,backend===LABELS.install?['prepare','execute:stt','prepare','validate','save']:['prepare','prepare','validate','save']);
+ for (let i=0;i<=inputs.length;i++) {
+  const cancelled=await run([...inputs.slice(0,i),undefined]);
+  assert.equal(cancelled.events.includes('save'),false,`cancel dialog ${i}`);
+  assert.equal(cancelled.events.some(e=>e.startsWith('execute:')),false);
+ }
+ const declined=await run([...inputs,false]);
+ assert.deepEqual(declined.events,['prepare']);
+});
+
+for (const source of ['saved','environment']) test(`Whisper presets preserve ${source} options unless deliberately replaced`, async () => {
+ const values={sttRuntime:'/runtime',sttModels:'/models',sttOptions:{language:'fr'}};
+ const initial=source==='saved'?structuredClone(values):{};
+ const preview={values:structuredClone(values),sources:{sttRuntime:source,sttModels:source,sttOptions:source}};
+ const kept=await run([LABELS.stt,LABELS.existing,'','',LABELS.keep,true],{callbacks:{initial,preview}});
+ assert.deepEqual(kept.result,{sttEnabled:true,ttsEnabled:false,sttAdapter:null});
+ const menu=kept.dialogs.find(d=>d[0]==='select' && d[2].includes('English'));
+ assert.ok(menu); assert.equal(menu[2][0],LABELS.keep);
+ const replaced=await run([LABELS.stt,LABELS.existing,'','','English',true],{callbacks:{initial,preview}});
+ assert.deepEqual(replaced.result.sttOptions,{language:'en'});
+ assert.deepEqual(preview.values,values); assert.deepEqual(initial,source==='saved'?values:{});
+});
+
+test('Both mode offers independent English presets for Whisper and Kokoro without changing automation', async () => {
+ const initial={autoSend:false,readerEnabled:false,orchestratorEnabled:false,busySteering:true};
+ const r=await run([LABELS.both,LABELS.existing,'/runtime','/models','English',LABELS.existing,'/kokoro','/python','English (US) — Heart',true],{callbacks:{initial,prepare:p=>resolvePatch(initial,p)}});
+ assert.deepEqual(r.result,{sttEnabled:true,ttsEnabled:true,sttRuntime:'/runtime',sttModels:'/models',sttAdapter:null,sttOptions:{language:'en'},kokoroDir:'/kokoro',python:'/python',ttsCommand:null,ttsOptions:{language:'en-us',voice:'af_heart'}});
+ const effective=resolvePatch(initial,r.result);
+ for (const key of ['autoSend','busySteering']) {
+  assert.ok(!Object.hasOwn(r.result,key)); assert.equal(effective[key],initial[key]);
+ }
+ // Legacy stored values stay untouched but are inert: never effective, never translated.
+ for (const key of ['readerEnabled','orchestratorEnabled']) { assert.ok(!Object.hasOwn(r.result,key)); assert.ok(!Object.hasOwn(effective,key)); }
+ assert.deepEqual([effective.finalReaderEnabled,effective.remoteControlEnabled],[false,false]);
+});
+
+test('Whisper presets are not offered to custom STT or any TTS backend', async () => {
+ for (const inputs of [paths.customSTT,paths.existingTTS,paths.customTTS]) {
+  const r=await run([...inputs,true]);
+  for (const d of r.dialogs.filter(d=>d[0]==='select')) {
+   assert.ok(!d[2].includes('English')); assert.ok(!d[2].includes('Italian'));
+  }
+ }
+});
+
+test('Whisper reference options retain advanced Edit, Clear and Inherit', async () => {
+ const initial={sttRuntime:'/runtime',sttModels:'/models',sttOptions:{language:'fr'}};
+ const edited=await run([LABELS.stt,LABELS.existing,'','',LABELS.edit,'{"language":"de"}',true],{callbacks:{initial}});
+ assert.deepEqual(edited.result.sttOptions,{language:'de'});
+ const cleared=await run([LABELS.stt,LABELS.existing,'','',LABELS.clear,true],{callbacks:{initial}});
+ assert.deepEqual(cleared.result.sttOptions,{});
+ const inherited=await run([LABELS.stt,LABELS.existing,'','',LABELS.inherit,true],{callbacks:{initial,prepare:p=>resolvePatch(initial,p,{PI_VOICE_STT_OPTIONS:'{"language":"de"}'})}});
+ assert.equal(inherited.result.sttOptions,null);
+ const review=inherited.dialogs.filter(d=>d[1].startsWith('Review setup plan')).map(d=>d[1]).join('\n');
+ assert.match(review,/"language": "de"/); assert.doesNotMatch(review,/"language": "fr"/);
+});
+
+for (const [label, expected] of [
+ ['English (US) — Heart', {language:'en-us',voice:'af_heart'}],
+ ['Italian — Nicola', {language:'it',voice:'im_nicola'}],
+]) for (const backend of [LABELS.existing,LABELS.install]) test(`Kokoro ${backend}: ${label} is reviewed and saved without JSON editing`, async () => {
+ const inputs=[LABELS.tts,LABELS.backendOnly,backend,'/kokoro','/python',label];
+ const r=await run([...inputs,true]);
+ assert.deepEqual(r.result.ttsOptions,expected);
+ assert.equal(r.result.ttsCommand,null);
+ assert.equal(r.dialogs.some(d=>d[0]==='editor'),false,'presets need no JSON input');
+ const menu=r.dialogs.find(d=>d[0]==='select' && d[2].includes(label));
+ assert.ok(menu,'reference options must offer the preset');
+ assert.equal(menu[2][0],'English (US) — Heart','English is the first fresh-setup choice');
+ const review=r.dialogs.filter(d=>d[1].startsWith('Review setup plan')).map(d=>d[1]).join('\n');
+ assert.ok(review.includes(expected.language)); assert.ok(review.includes(expected.voice));
+ assert.deepEqual(r.events,backend===LABELS.install?['prepare','execute:tts','prepare','validate','save']:['prepare','prepare','validate','save']);
+ for (let i=0;i<=inputs.length;i++) {
+  const cancelled=await run([...inputs.slice(0,i),undefined]);
+  assert.equal(cancelled.events.includes('save'),false,`cancel dialog ${i}`);
+  assert.equal(cancelled.events.some(e=>e.startsWith('execute:')),false);
+ }
+ const declined=await run([...inputs,false]);
+ assert.deepEqual(declined.events,['prepare'],'declined presets must not install or save');
+});
+
+for (const source of ['saved','environment']) test(`Kokoro presets preserve ${source} options unless deliberately replaced`, async () => {
+ const values={kokoroDir:'/kokoro',python:'/python',ttsOptions:{language:'en-gb',voice:'bf_emma'}};
+ const initial=source==='saved'?structuredClone(values):{};
+ const preview={values:structuredClone(values),sources:{kokoroDir:source,python:source,ttsOptions:source}};
+ const kept=await run([LABELS.tts,LABELS.backendOnly,LABELS.existing,'','',LABELS.keep,true],{callbacks:{initial,preview}});
+ assert.deepEqual(kept.result,{sttEnabled:false,ttsEnabled:true,ttsCommand:null});
+ const menu=kept.dialogs.find(d=>d[0]==='select' && d[2].includes('English (US) — Heart'));
+ assert.ok(menu); assert.equal(menu[2][0],LABELS.keep,'Keep remains first for an unchanged backend');
+ const replaced=await run([LABELS.tts,LABELS.backendOnly,LABELS.existing,'','','English (US) — Heart',true],{callbacks:{initial,preview}});
+ assert.deepEqual(replaced.result.ttsOptions,{language:'en-us',voice:'af_heart'});
+ assert.deepEqual(preview.values,values,'choosing a preset must not mutate the captured effective inputs');
+ assert.deepEqual(initial,source==='saved'?values:{});
+});
+
+test('Kokoro English preset in Both mode leaves STT options and automation untouched', async () => {
+ const initial={sttRuntime:'/runtime',sttModels:'/models',sttOptions:{language:'fr'},autoSend:true,readerEnabled:true,orchestratorEnabled:true,busySteering:true};
+ const r=await run([LABELS.both,LABELS.existing,'','',LABELS.keep,LABELS.existing,'/kokoro','/python','English (US) — Heart',true],{callbacks:{initial}});
+ assert.deepEqual(r.result,{sttEnabled:true,ttsEnabled:true,sttAdapter:null,kokoroDir:'/kokoro',python:'/python',ttsCommand:null,ttsOptions:{language:'en-us',voice:'af_heart'}});
+ const effective=resolvePatch(initial,r.result);
+ assert.deepEqual(effective.sttOptions,{language:'fr'});
+ for (const key of ['autoSend','busySteering']) {
+  assert.ok(!Object.hasOwn(r.result,key)); assert.equal(effective[key],initial[key]);
+ }
+ // Legacy stored values stay untouched but are inert: never effective, never translated.
+ for (const key of ['readerEnabled','orchestratorEnabled']) { assert.ok(!Object.hasOwn(r.result,key)); assert.ok(!Object.hasOwn(effective,key)); }
+ assert.deepEqual([effective.finalReaderEnabled,effective.remoteControlEnabled],[false,false]);
+});
+
+test('Kokoro presets do not appear for custom TTS or STT adapters', async () => {
+ for (const inputs of [paths.customTTS,paths.existingSTT,paths.customSTT]) {
+  const r=await run([...inputs,true]);
+  for (const d of r.dialogs.filter(d=>d[0]==='select')) {
+   assert.ok(!d[2].includes('English (US) — Heart'));
+   assert.ok(!d[2].includes('Italian — Nicola'));
+  }
+ }
+});
+
+test('Kokoro reference options retain advanced Edit, Clear and Inherit', async () => {
+ const initial={kokoroDir:'/kokoro',python:'/python',ttsOptions:{language:'it',voice:'im_nicola'}};
+ const edited=await run([LABELS.tts,LABELS.backendOnly,LABELS.existing,'','',LABELS.edit,'{"language":"en-gb","voice":"bf_emma"}',true],{callbacks:{initial}});
+ assert.deepEqual(edited.result.ttsOptions,{language:'en-gb',voice:'bf_emma'});
+ const cleared=await run([LABELS.tts,LABELS.backendOnly,LABELS.existing,'','',LABELS.clear,true],{callbacks:{initial}});
+ assert.deepEqual(cleared.result.ttsOptions,{});
+ const inherited=await run([LABELS.tts,LABELS.backendOnly,LABELS.existing,'','',LABELS.inherit,true],{callbacks:{initial,prepare:p=>resolvePatch(initial,p,{PI_VOICE_TTS_OPTIONS:'{"language":"en-gb","voice":"bf_emma"}'})}});
+ assert.equal(inherited.result.ttsOptions,null);
+ const review=inherited.dialogs.filter(d=>d[1].startsWith('Review setup plan')).map(d=>d[1]).join('\n');
+ assert.match(review,/en-gb/); assert.match(review,/bf_emma/); assert.doesNotMatch(review,/im_nicola/);
+});
+
 test('the complete setup plan is paged before consent and every review page can cancel without effects', async () => {
  const reviewTitle = 'Review setup plan';
  const summary = { source: 'https://example.test/model', sha256: 'a'.repeat(64), commands: Array.from({length:12}, (_,i) => `installer-step-${i}`), license: 'Review upstream license' };
@@ -334,4 +484,33 @@ test('test harness surfaces swallowed dialog and callback assertions', async () 
 test('cancellation never prepares or saves', async () => {
  const ctx={mode:'tui',hasUI:true,ui:{select:async()=>undefined,notify:()=>{}}};
  await openVoiceConfig(ctx,{file:'/settings',prepare:()=>assert.fail(),save:()=>assert.fail()});
+});
+
+for (const [name, speechContext] of [['no context', {}], ['verified owner claimed', {ownerVerified:true,runtimeAvailable:true,activeReader:true,activeTts:true}], ['owner not verified', {ownerVerified:false,runtimeAvailable:true,activeReader:false,activeTts:true}]]) test(`TTS-only notice is generic, accurate and owner-independent: ${name}`, async () => {
+ const r=await run([...paths.customTTS,true],{callbacks:{speechContext}});
+ const title=r.dialogs[1][1];
+ assert.doesNotMatch(title,/Orchestrator|Exocom|owner/i);
+ assert.match(title,/ordinary Pi typed replies/); assert.match(title,/finalReaderEnabled/); assert.match(title,/TTS/);
+ assert.match(title,/legacy readerEnabled/i); assert.match(title,/inert/i);
+ assert.match(title,/not changed/);
+ assert.ok(title.split('\n').length<=8); assert.ok(title.split('\n').every(line=>[...line].length<=64));
+});
+
+for (const [name, speechContext] of [['no context', {}], ['unselected', {runtimeAvailable:true,activeReader:false,activeTts:true,desiredReader:false,readerSelected:false}], ['selected', {runtimeAvailable:true,activeReader:true,activeTts:true,desiredReader:true,readerSelected:true}], ['pending and inactive', {runtimeAvailable:true,activeReader:false,activeTts:false,desiredReader:true,readerSelected:true}]]) test(`TTS-only notice states process selection, restart and user scope truthfully: ${name}`, async () => {
+ const r=await run([...paths.customTTS,true],{callbacks:{speechContext}});
+ const title=r.dialogs[1][1].replace(/\s+/g,' ');
+ assert.match(title,/--voice-reader on/); assert.match(title,/Pi process/); assert.match(title,/launched\/restarted/);
+ assert.match(title,/saved ON \+ \/reload cannot select it|saved ON plus \/reload cannot select it/);
+ assert.match(title,/finalReaderEnabled=true/); assert.doesNotMatch(title,/in-session|\/voice reader/i);
+ assert.deepEqual(r.result,{sttEnabled:false,ttsEnabled:true,ttsCommand:'/bin/tts',ttsArgs:[],ttsOptions:{}});
+});
+
+test('TTS-only setup leaves final reader and remote control OFF even over legacy saved true', async () => {
+ const initial={readerEnabled:true,orchestratorEnabled:true,autoSend:true,busySteering:true};
+ const r=await run([...paths.customTTS,true],{callbacks:{initial,prepare:p=>resolvePatch(initial,p)}});
+ for (const key of ['finalReaderEnabled','remoteControlEnabled','readerEnabled','orchestratorEnabled','autoSend','busySteering']) assert.ok(!Object.hasOwn(r.result,key),key);
+ const effective=resolvePatch(initial,r.result);
+ assert.deepEqual([effective.finalReaderEnabled,effective.remoteControlEnabled],[false,false]);
+ assert.deepEqual([effective.autoSend,effective.busySteering],[true,true]);
+ for (const key of ['readerEnabled','orchestratorEnabled']) assert.ok(!Object.hasOwn(effective,key));
 });

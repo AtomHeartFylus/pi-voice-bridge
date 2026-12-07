@@ -1,5 +1,7 @@
-// Separate from Exocom's capture scope: only natural continuation of the
+// Separate from the idle capture scope: only natural continuation of the
 // captured branch is allowed, never a new user or custom-message turn.
+// Extension state entries (`type: 'custom'`) are inert in the SDK: they are
+// never part of model context. Model-visible `custom_message` entries are not.
 export function createSteeringCaptureScope(ctx) {
   let session, ids;
   function snapshot(current) {
@@ -23,7 +25,7 @@ export function createSteeringCaptureScope(ctx) {
         const branch = snapshot(current);
         if (!branch || branch.length < ids.length || ids.some((id, i) => branch[i].id !== id)) return false;
         return branch.slice(ids.length).every(entry =>
-          (entry.type === 'custom' && entry.customType === 'pi-persona-todos') ||
+          entry.type === 'custom' ||
           (entry.type === 'message' && ['assistant', 'toolResult', 'system'].includes(entry.message?.role)));
       } catch { return false; }
     },

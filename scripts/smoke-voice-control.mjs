@@ -1,4 +1,4 @@
-// Real Windows transport + real voice adapter; fake Pi/recorder only. NO microphone/audio.
+// Real Windows transport + real voice adapter; fake plain Pi (no event bus/peer extension) and recorder only. NO microphone/audio.
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { randomUUID } from 'node:crypto';
@@ -7,21 +7,20 @@ import net from 'node:net';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { encodeControlRequest } from '../spike/voice-control-contract.mjs';
-import { fileURLToPath } from 'node:url';
+import { runtimeConfig } from '../spike/runtime-config.mjs';
 import { createControlReceiver, requestVoiceControl } from '../spike/voice-control-ipc.mjs';
 import { install } from '../voice-review.ts';
 
 const endpointSuffix = `probe-${randomUUID()}`;
-const events = {}, flags = {}, peers = new EventEmitter(), children = [], hostExits = [], hosts = [];
+const events = {}, flags = {}, children = [], hostExits = [], hosts = [];
 let session = 'probe-one', resolveReady, rejectReady, resolveSpawn, current;
 let receiverReady = new Promise((resolve, reject) => { resolveReady = resolve; rejectReady = reject; });
 let spawned = new Promise(resolve => { resolveSpawn = resolve; });
-peers.on('pi-persona:memory-owner:v1', query => query.respond({ version: 1, provider: 'pi-persona', ready: true, persona: 'orchestrator', sessionId: query.sessionId }));
 const pi = {
   registerFlag: (name, spec) => { flags[name] = spec.default; },
-  getFlag: name => name === 'voice-orchestrator' ? 'on' : flags[name],
+  // Plain Pi: no peer extension or event bus. The explicit per-process flag selects this receiver.
+  getFlag: name => name === 'voice-control' ? 'on' : flags[name],
   on: (name, handler) => { events[name] = handler; },
-  events: { emit: (name, value) => peers.emit(name, value), on: (name, fn) => { peers.on(name, fn); return () => peers.off(name, fn); } },
   registerShortcut() {}, registerCommand() {},
   sendUserMessage() { assert.fail('smoke must not submit to a model'); },
 };
@@ -46,7 +45,7 @@ try {
   await events.session_start({ reason: 'startup' }, ctx); await receiverReady;
   assert.equal(await request('status'), 'idle');
   // A distinct native process must fail its FIRST_PIPE_INSTANCE claim.
-  const binary = fileURLToPath(new URL('../.cache/voice-control-native/voice-control-host.exe', import.meta.url));
+  const binary = runtimeConfig().controlHost;
   const duplicate = spawn(binary, ['server', endpointSuffix], { windowsHide: true, shell: false, stdio: ['ignore', 'pipe', 'pipe'] });
   let duplicateOutput = '';
   duplicate.stdout.on('data', data => { duplicateOutput += data; if (duplicateOutput.length > 4096) duplicate.kill(); });

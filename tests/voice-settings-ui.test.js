@@ -85,3 +85,40 @@ test('invalid input is rejected', async () => {
   const r = await run(['maxSeconds', '301', 'python', 'relative', 'Save']);
   assert.equal(r.notices.length, 2); assert.deepEqual(r.calls, []);
 });
+const keysOf = r => r.menus[0].options.map(row => row.split(' |')[0]).filter(row => !['Save', 'Cancel'].includes(row));
+test('generic final reader and remote control rows replace legacy keys with explicit consent text', async () => {
+  const r = await run(['Cancel']);
+  const keys = keysOf(r);
+  assert.ok(keys.includes('finalReaderEnabled') && keys.includes('remoteControlEnabled'));
+  assert.ok(!keys.includes('readerEnabled') && !keys.includes('orchestratorEnabled'));
+  const all = [r.menus[0].title, ...r.menus[0].options].join('\n');
+  assert.doesNotMatch(all, /Orchestrator|Exocom|orchestrator ownership|verified owner/i);
+  const reader = r.menus[0].options.find(row => row.startsWith('finalReaderEnabled |'));
+  assert.match(reader, /all assistant finals/i);
+  assert.match(reader, /TTS/); assert.match(reader, /deliberate|opt-in/i); assert.match(reader, /legacy|readerEnabled/i);
+  assert.match(reader, /permission/i); assert.match(reader, /not automatic reading/i); assert.match(reader, /--voice-reader on/); assert.match(reader, /restart/i);
+  assert.match(reader, /\/reload cannot select/); assert.match(reader, /user/i); assert.match(reader, /OFF always wins/); assert.match(reader, /reload required/);
+  assert.doesNotMatch(reader, /in-session|\/voice reader/i);
+  const remote = r.menus[0].options.find(row => row.startsWith('remoteControlEnabled |'));
+  assert.match(remote, /Windows/); assert.match(remote, /--voice-control/); assert.match(remote, /OFF/);
+  assert.match(remote, /permission/i); assert.match(remote, /reload required/);
+  assert.match(r.menus[0].title, /USER scope/); assert.match(r.menus[0].title, /current and future/i);
+});
+test('saving the generic modes writes only the selected explicit booleans', async () => {
+  const r = await run(['finalReaderEnabled', 'ON', 'remoteControlEnabled', 'OFF', 'Save'], { saved: { readerEnabled: true, orchestratorEnabled: true, autoSend: true } });
+  assert.deepEqual(r.calls, [{ finalReaderEnabled: true, remoteControlEnabled: false }]);
+});
+test('stored legacy true is shown as inert, not as the effective generic mode, and never translated', async () => {
+  const saved = { readerEnabled: true, orchestratorEnabled: true };
+  const r = await run(['Cancel'], { saved, active: { sttEnabled: true, finalReaderEnabled: false, remoteControlEnabled: false } });
+  assert.match(r.menus[0].options.find(row => row.startsWith('finalReaderEnabled |')), /active: false \| stored: INHERIT/);
+  assert.match(r.menus[0].options.find(row => row.startsWith('remoteControlEnabled |')), /active: false \| stored: INHERIT/);
+  assert.match(r.menus[0].title, /readerEnabled.*orchestratorEnabled|legacy/i);
+  assert.match(r.menus[0].title, /inert|ignored|no effect/i);
+  assert.deepEqual(r.calls, []);
+  assert.doesNotMatch((await run(['Cancel'])).menus[0].title, /inert|legacy/i, 'no legacy notice without stored legacy keys');
+});
+test('generic modes can be returned to INHERIT without touching stored legacy keys', async () => {
+  const r = await run(['finalReaderEnabled', 'INHERIT', 'Save'], { saved: { finalReaderEnabled: true, readerEnabled: true } });
+  assert.deepEqual(r.calls, [{ finalReaderEnabled: null }]);
+});

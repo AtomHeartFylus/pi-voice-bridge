@@ -65,7 +65,7 @@ clipped only for terminal width; conversation and speech text are unchanged.
   **F6** normally requests a handoff: stop playback, wait for player closure, recheck the session
   and editor, then start capture. **Esc**, **F7**, or ordinary input during the wait revokes the
   start. If closure is not confirmed, capture stays blocked. Enabling the reader does not
-  bypass the ordinary player's closure barrier, even without verified reader ownership.
+  bypass the ordinary player's closure barrier.
   See the [reader guide](voice-reader.md) for queue, pause, and resumption behavior.
 
 ## What can be heard with the reader off
@@ -73,32 +73,31 @@ clipped only for terminal width; conversation and speech text are unchanged.
 With TTS enabled, ordinary reading speaks an eligible attributed final reply after Pi settles,
 not streaming output, thinking, tool output, or arbitrary replies to typed input.
 
-In a verified Orchestrator session with active remote-control ownership:
+Messages injected by other extensions do not grant voice attribution or special permission
+to preserve capture/playback across an otherwise invalid context. Unrelated new input, changed
+sessions or branches, and ambiguous editor replacements remain protective boundaries. If the
+optional receiver fails during local dictation, an otherwise eligible local result requires
+manual draft review even when auto-send was enabled; remote-origin capture is cancelled.
 
-- A recognized Exocom arrival can trigger reading of the assistant's eligible final reply,
-  never the raw peer message. A recognized turn can also leave a confirmed manual capture and
-  its transcription intact when the session and branch checks still pass; an arrival during
-  preparation or opening can cancel instead. If Pi is still busy when transcription finishes,
-  the text can wait in memory for up to 30 seconds. If that wait expires with context still valid,
-  it becomes a draft without auto-send. If remote-control ownership or the receiver fails,
-  a local capture or waiting local transcript requires draft review instead of auto-send,
-  provided its context is still valid. A retained remote transcript is discarded on receiver
-  failure. Cancel or ordinary input can discard the waiting transcript.
-- A recognized native pi-persona completion can let ordinary playback already in progress
-  continue if context still permits. That exception does not preserve capture or make the worker
-  report or the resulting wake reply eligible for reading by itself.
-
-These exceptions use structured local metadata for attribution, not message prose or sender
-authentication. The opt-in [Orchestrator finals reader](voice-reader.md) has separate rules.
+The separate opt-in [final-response reader](voice-reader.md) can read eligible assistant finals
+from typed or voice input without a persona or coordination extension. It does not read raw
+custom messages, tool output or extension metadata. Select it by launching/restarting Pi with
+`--voice-reader on`; saved permission ON and `/reload` alone cannot select an unflagged process,
+and saved OFF wins. Reader selection survives conversation switches in that process and is
+independent of remote-control selection. Current-branch finals can overtake foreign-held items;
+[visible finite queue limits](voice-reader.md#ordering-interruption-and-resumption) can leave
+older waiting or oversized finals text-only without altering the conversation.
 
 ## Optional Windows remote control
 
-Follow [native control setup](installation.md#optional-orchestrator-remote-control). In iCUE or
-similar software, use **Launch Application** for the toggle and cancel launchers, once per press
-with **no hold repeat**. Do not use a keystroke macro. The launchers address the verified Orchestrator
-receiver, not the focused window or a fixed conversation. The receiver must be explicitly enabled;
-Pi verifies the ready Orchestrator owner for that session. One receiver owns the endpoint; a second
-cannot take over. To change recipients, stop the old receiver before starting the intended one.
+Follow [native control setup](installation.md#optional-windows-remote-control). Assign the toggle
+and cancel launchers to application shortcuts using your preferred keyboard, mouse or automation
+software, once per press with **no hold repeat**. Do not use a keystroke macro. No device brand or
+particular key assignment is required. The launchers address the explicitly selected receiver,
+not whichever terminal is focused. Start the intended Pi process with `--voice-control on` and
+effective `remoteControlEnabled` permission. Saved permission alone starts no receiver in another
+process. One receiver owns the endpoint; a second cannot take over. To change recipients, stop
+the old receiver and confirm closure before starting the intended one.
 
 Toggle requests capture, finishes confirmed recording, or cancels a start still preparing. During
 finish or transcription it may report busy; use cancel to discard. Launcher startup is not proof
@@ -111,8 +110,8 @@ or a security sandbox against other code running as that user.
 
 ## Known limitations and physical checks
 
-Closing `/voice-settings` wakes eligible queued reading, including after cancellation or an
-error. This does not bypass reader holds, ownership checks, or an unresolved capture slot;
+Closing `/voice-settings`, `/voice-bridge doctor` or `/voice-bridge config` wakes eligible
+queued reading, including after cancellation or an error. This does not bypass reader holds, ownership checks, or an unresolved capture slot;
 use `/voice status` and, when eligible, `/voice resume` to inspect and retry.
 
 Software status does not establish audibility, instantaneous device release, or absence of speaker

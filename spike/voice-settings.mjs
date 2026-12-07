@@ -4,14 +4,19 @@ import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { BACKEND_ENV, validateBackend, parseBackendEnv, validateBackendEffective } from './backend-config.mjs';
 
-export const VOICE_DEFAULTS = Object.freeze({ sttEnabled: true, autoSend: false, maxSeconds: 60, orchestratorEnabled: false, ttsEnabled: true, readerEnabled: false, busySteering: false });
+// Effective permissions. Reading finals also needs active TTS and raw --voice-reader on in this Pi process;
+// Windows control additionally needs raw --voice-control on. Saved permission alone selects neither process.
+export const VOICE_DEFAULTS = Object.freeze({ sttEnabled: true, autoSend: false, maxSeconds: 60, remoteControlEnabled: false, ttsEnabled: true, finalReaderEnabled: false, busySteering: false });
+// Version-1 persona-scoped keys: still stored and type-validated, but INERT. They are never effective and are
+// never copied or translated into the generic keys above, so an old saved `true` cannot widen consent.
+export const LEGACY_INERT_KEYS = Object.freeze(['readerEnabled', 'orchestratorEnabled']);
 const PATHS = Object.freeze({ sttRuntime: 'PI_VOICE_STT_RUNTIME', sttModels: 'PI_VOICE_STT_MODELS', kokoroDir: 'PI_VOICE_KOKORO_DIR', python: 'PI_VOICE_PYTHON', controlHost: 'PI_VOICE_CONTROL_HOST' });
 const MAX_BYTES = 64 * 1024;
 const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 function validate(values, allowNull = false) {
   if (!values || typeof values !== 'object' || Array.isArray(values) || ![Object.prototype, null].includes(Object.getPrototypeOf(values))) throw new Error('settings must be an object');
   for (const [key, value] of Object.entries(values)) {
-    if (!own(VOICE_DEFAULTS, key) && !own(PATHS, key) && !own(BACKEND_ENV, key)) throw new Error(`unknown setting: ${key}`);
+    if (!own(VOICE_DEFAULTS, key) && !LEGACY_INERT_KEYS.includes(key) && !own(PATHS, key) && !own(BACKEND_ENV, key)) throw new Error(`unknown setting: ${key}`);
     if (allowNull && value === null) continue;
     if (own(BACKEND_ENV, key)) { validateBackend(key, value);
     } else if (own(PATHS, key)) {
@@ -79,6 +84,7 @@ export function resolveVoiceSettings({ stored = {}, legacy = {}, env = process.e
   for (const [key, name] of Object.entries(BACKEND_ENV)) if (env[name] !== undefined && !own(stored, key) && !own(legacy, key)) envPaths[key] = parseBackendEnv(key, env[name]);
   // Lower-priority environment values must not invalidate an explicit valid UI override.
   const effective = { ...VOICE_DEFAULTS, ...envPaths, ...legacy, ...stored };
+  for (const key of LEGACY_INERT_KEYS) delete effective[key];
   validate(effective);
   validateBackendEffective(effective);
   return effective;

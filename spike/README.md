@@ -15,7 +15,7 @@ set is declared by [package.json](../package.json); the Pi entry point remains
 - Runtime/backend/settings/config/setup/diagnostic modules: configuration, approved
   setup, static checks and safe resource ownership.
 - `kokoro-speak.py` and `kokoro_pronunciation.py`: reference synthesis/playback and
-  speech-only pronunciation processing.
+  import-pure speech-only pronunciation processing; no private evidence-generation entry point.
 - Control contract/IPC/hotkey and C# host/launcher sources: optional Windows control.
 
 See [repository instructions](../AGENTS.md) for architecture and invariants, and
@@ -27,7 +27,7 @@ layout migration is a separate tested change, not part of the documentation clea
 | Files | Why they remain | Important limits |
 | --- | --- | --- |
 | `smoke-tts.js`, `tts.js`, `speech.ps1` | Older Windows speech path used by `npm run smoke:tts` and its regression tests. | Separate from the current reference Kokoro adapter; can play audio when explicitly enabled. Not in the runtime package allowlist. |
-| `stt-smoke.mjs` | Used by `npm run smoke:stt`; tests also import its guarded exports. | Loads real models and a fixed local audio fixture, with machine-specific assumptions. Not a portable unit-test or setup entry point. |
+| `stt-smoke.mjs` | Used by `npm run smoke:stt`; tests also import its guarded exports. | Loads real reference models only with explicit user-supplied audio, expected text and converter/runtime/model configuration. See the [tool guide](../scripts/README.md#explicit-stt-smoke). Not part of routine unit tests or setup. |
 
 These files are not silently retired just because another runtime exists. Removing
 them requires an explicit decision about their development purpose and coordinated

@@ -45,15 +45,15 @@ internal static class VoiceLauncher {
             using (NotifyIcon notice = new NotifyIcon())
             using (System.Windows.Forms.Timer lifetime = new System.Windows.Forms.Timer()) {
                 notice.Icon = SystemIcons.Warning;
-                notice.Text = "Pi Orchestrator voice";
+                notice.Text = "Pi VoiceBridge voice";
                 notice.Visible = true;
                 string message = (code == 3 || code == 124)
-                    ? "Outcome not confirmed. Check Orchestrator before retrying the command."
-                    : "Voice control is unavailable. Check that Orchestrator is connected and ready.";
+                    ? "Outcome not confirmed. Check Pi before retrying the command."
+                    : "Voice control is unavailable. Start Pi with --voice-control on and check that session is ready.";
                 lifetime.Interval = 3500;
                 lifetime.Tick += delegate { Application.ExitThread(); };
                 lifetime.Start();
-                notice.ShowBalloonTip(3000, "Pi Orchestrator", message, ToolTipIcon.Warning);
+                notice.ShowBalloonTip(3000, "Pi VoiceBridge", message, ToolTipIcon.Warning);
                 Application.Run();
                 notice.Visible = false;
             }

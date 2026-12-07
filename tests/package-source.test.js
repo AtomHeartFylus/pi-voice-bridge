@@ -31,6 +31,16 @@ test('native voice activity renderer is included in the distributable source sna
   assert.match(entry, /from ['"]\.\/spike\/voice-activity-widget\.mjs['"]/u);
 });
 
+test('generic reader, scope guards, workflow and README demo assets are distributed', () => {
+  for (const name of ['spike/voice-context.mjs', 'spike/final-reader.mjs', 'spike/final-collector.mjs', 'spike/final-queue-policy.mjs',
+    'docs/voice-workflow.md', 'assets/demos/voice-input.gif', 'assets/demos/voice-reply.gif']) {
+    assert.ok(manifest.files.includes(name), `${name} must be shipped`);
+  }
+  for (const name of ['spike/exocom-voice.mjs', 'spike/native-completion.mjs', 'spike/orchestrator-reader.mjs', 'spike/orchestrator-finals.mjs']) {
+    assert.equal(manifest.files.includes(name), false, `${name} is not a public runtime dependency`);
+  }
+});
+
 test('package metadata identifies the repository and ships its safety and contribution guides', () => {
   assert.deepEqual(manifest.repository, { type: 'git', url: 'git+https://github.com/AtomHeartFylus/pi-voice-bridge.git' });
   assert.equal(manifest.homepage, 'https://github.com/AtomHeartFylus/pi-voice-bridge#readme');

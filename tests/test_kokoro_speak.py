@@ -37,6 +37,29 @@ class SpeakTests(unittest.TestCase):
         result = self.m.run(io.BytesIO(data), synth_only, runtime, synth, play, events.append)
         return result, events, calls
 
+    def test_shipped_lexicon_has_uniform_provenance(self):
+        data = json.loads((PATH.parents[1] / 'resources' / 'pronunciation' / 'lexicon.json').read_text(encoding='utf-8'))
+        spoken_forms = {
+            'file': 'file', 'json': 'Jason', '\\': 'backslash',
+            'roadmap': 'roadmap', 'bug': 'bug', 'packaging': 'packaging',
+            'setup': 'setup', 'cache': 'cash', 'github': 'GitHub',
+            'installation': 'installation', 'steering': 'steering',
+            'voice': 'voice', 'repository': 'repository',
+            'lock file': 'lock file', 'lockfile': 'lock file', 'manifest': 'manifest',
+        }
+        self.assertEqual(set(data['entries']), set(spoken_forms))
+        for term, entry in data['entries'].items():
+            with self.subTest(term=term):
+                self.assertEqual(set(entry), {'phonemes', 'status', 'provenance'})
+                provenance = entry['provenance']
+                self.assertIsInstance(provenance, dict)
+                self.assertEqual({key: provenance[key] for key in ('kind', 'text', 'language')},
+                                 {'kind': 'say', 'text': spoken_forms[term], 'language': 'en-us'})
+                self.assertLessEqual(set(provenance), {'kind', 'text', 'language', 'note'})
+                if 'note' in provenance:
+                    self.assertIsInstance(provenance['note'], str)
+                    self.assertTrue(provenance['note'].strip())
+
     def test_shipped_lexicon_is_used_case_insensitively_without_mutating_text(self):
         lex = self.m.load_lexicon()
         self.assertEqual(set(lex), {'file', 'json', '\\', 'packaging', 'setup', 'cache', 'github', 'roadmap', 'bug', 'installation', 'steering', 'voice', 'repository', 'lock file', 'lockfile', 'manifest'})

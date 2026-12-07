@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
-async function fixture({ wizard = async () => {}, initial, speechBusy = false, mode = 'tui', idle = true, pending = false, strictWizard = true, owner } = {}) {
+async function fixture({ wizard = async () => {}, initial, speechBusy = false, mode = 'tui', idle = true, pending = false, strictWizard = true, rawFlags = {} } = {}) {
   const { install } = await import(process.env.PI_VOICE_TEST_ENTRY || '../voice-review.ts');
   const { createVoiceSettingsStore } = await import('../spike/voice-settings.mjs');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'voice-config-integration-'));
@@ -17,8 +17,8 @@ async function fixture({ wizard = async () => {}, initial, speechBusy = false, m
   const ctx = { mode, hasUI: mode === 'tui', isIdle: () => idle, hasPendingMessages: () => pending,
     sessionManager: { getSessionId: () => session, getLeafId: () => 'root', getBranch: () => [] },
     ui: { notify: (...args) => notices.push(args), getEditorText: () => '', setStatus() {}, setWidget() {}, onTerminalInput: fn => { terminalListeners.add(fn); return () => terminalListeners.delete(fn); } } };
-  const pi = { events: { emit(name, query) { if (owner && name === 'pi-persona:memory-owner:v1') query.respond({ version: 1, provider: 'pi-persona', sessionId: query.sessionId, persona: owner, ready: true }); } },
-    registerFlag: (key, spec) => { flags[key] = spec.default; }, getFlag: key => flags[key],
+  const pi = { events: { emit() {} },
+    registerFlag: (key, spec) => { flags[key] = spec.default; }, getFlag: key => Object.hasOwn(rawFlags, key) ? rawFlags[key] : flags[key],
     registerCommand: (key, spec) => { commands[key] = spec; }, registerShortcut: (key, spec) => { shortcuts[key] = spec.handler; },
     on: (key, callback) => { events[key] = callback; } };
   install(pi, { settingsStore: store, openVoiceConfig: async (context, options) => { calls.push(options); try { return await wizard(context, options); } catch (error) { if (strictWizard || error.code === 'ERR_ASSERTION') assertionErrors.push(error); throw error; } },
@@ -252,29 +252,68 @@ test('custom TTS setup merges concurrent edits to unused reference paths', async
   finally { await f.close(); }
 });
 
-test('setup speech disclosure facts distinguish pending reader preferences from active modes', async () => {
-  const f = await fixture({ initial: { readerEnabled: false, ttsEnabled: false }, wizard: async (_ctx, options) => {
-    assert.deepEqual(options.speechContext, { ownerVerified: false, runtimeAvailable: true, activeReader: false, activeTts: false, desiredReader: true });
-  } });
-  try {
-    f.store.update({ readerEnabled: true }); await configure(f);
-    assert.deepEqual(f.store.read(), { readerEnabled: true, ttsEnabled: false });
-    assert.deepEqual(f.audioAttempts, { capture: 0, playback: 0 });
-  } finally { await f.close(); }
+test('setup speech disclosure facts distinguish pending reader permission from the process selection and active modes', async () => {
+  for (const [raw, desiredReader] of [['on', true], ['off', false]]) {
+    const f = await fixture({ initial: { finalReaderEnabled: false, ttsEnabled: false }, rawFlags: { 'voice-reader': raw }, wizard: async (_ctx, options) => {
+      assert.deepEqual(options.speechContext, { runtimeAvailable: true, activeReader: false, activeTts: false, desiredReader, readerSelected: raw === 'on' });
+      assert.equal(options.preview.values.finalReaderEnabled, true, 'the preview row remains the PERMISSION');
+    } });
+    try {
+      f.store.update({ finalReaderEnabled: true }); await configure(f);
+      assert.deepEqual(f.store.read(), { finalReaderEnabled: true, ttsEnabled: false });
+      assert.deepEqual(f.audioAttempts, { capture: 0, playback: 0 });
+    } finally { await f.close(); }
+  }
 });
 
-test('setup reports verified reader facts independently of its temporary configuration gate', async () => {
-  const f = await fixture({ owner: 'orchestrator', initial: { readerEnabled: true, ttsEnabled: true }, wizard: async (_ctx, options) => {
-    assert.deepEqual(options.speechContext, { ownerVerified: true, runtimeAvailable: true, activeReader: true, activeTts: true, desiredReader: true });
-  } });
-  try { await configure(f); assert.deepEqual(f.audioAttempts, { capture: 0, playback: 0 }); assert.deepEqual(f.store.read(), { readerEnabled: true, ttsEnabled: true }); }
-  finally { await f.close(); }
+test('setup reports active reader facts as the selected mode, never as saved ON alone', async () => {
+  for (const [raw, active] of [['on', true], ['off', false]]) {
+    const f = await fixture({ initial: { finalReaderEnabled: true, ttsEnabled: true }, rawFlags: { 'voice-reader': raw }, wizard: async (_ctx, options) => {
+      assert.deepEqual(options.speechContext, { runtimeAvailable: true, activeReader: active, activeTts: true, desiredReader: active, readerSelected: active });
+    } });
+    try { await configure(f); assert.deepEqual(f.audioAttempts, { capture: 0, playback: 0 }); assert.deepEqual(f.store.read(), { finalReaderEnabled: true, ttsEnabled: true }); }
+    finally { await f.close(); }
+  }
+});
+
+test('setup reader facts: exact saved absent/true/false x raw off/on matrix and selection stays raw', async () => {
+  const expected = { absent: { off: false, on: true }, true: { off: false, on: true }, false: { off: false, on: false } };
+  for (const [saved, row] of Object.entries(expected)) for (const [raw, reads] of Object.entries(row)) {
+    const f = await fixture({ initial: saved === 'absent' ? { ttsEnabled: true } : { finalReaderEnabled: saved === 'true', ttsEnabled: true }, rawFlags: { 'voice-reader': raw }, wizard: async (_ctx, options) => {
+      assert.deepEqual(options.speechContext, { runtimeAvailable: true, activeReader: reads, activeTts: true, desiredReader: reads, readerSelected: raw === 'on' }, `${saved}/${raw}`);
+      assert.equal(options.preview.values.finalReaderEnabled, saved === 'false' ? false : saved === 'true' || raw === 'on', 'permission row, not selection');
+    } });
+    try { await configure(f); } finally { await f.close(); }
+  }
+});
+
+test('setup selection is independent of the remote-control flag', async () => {
+  for (const [reader, control] of [['on', 'off'], ['off', 'on'], ['on', 'on'], ['off', 'off']]) {
+    const f = await fixture({ initial: { ttsEnabled: true }, rawFlags: { 'voice-reader': reader, 'voice-control': control }, wizard: async (_ctx, options) => {
+      assert.equal(options.speechContext.readerSelected, reader === 'on'); assert.equal(options.speechContext.activeReader, reader === 'on');
+    } });
+    try { await configure(f); } finally { await f.close(); }
+  }
+});
+
+test('legacy saved reader/control keys never become setup reader facts or generic preferences', async () => {
+  const initial = { readerEnabled: true, orchestratorEnabled: true, ttsEnabled: true };
+  for (const raw of ['off', 'on']) {
+    const f = await fixture({ initial, rawFlags: { 'voice-reader': raw, 'voice-orchestrator-reader': 'on' }, wizard: async (_ctx, options) => {
+      assert.deepEqual(options.speechContext, { runtimeAvailable: true, activeReader: raw === 'on', activeTts: true, desiredReader: raw === 'on', readerSelected: raw === 'on' });
+      assert.equal(options.preview.values.finalReaderEnabled, raw === 'on'); assert.equal(options.preview.values.remoteControlEnabled, false);
+      assert.equal(Object.hasOwn(options.preview.values, 'readerEnabled'), false); assert.equal(Object.hasOwn(options.preview.values, 'orchestratorEnabled'), false);
+    } });
+    try { await configure(f); assert.deepEqual(f.store.read(), initial); assert.deepEqual(f.audioAttempts, { capture: 0, playback: 0 }); }
+    finally { await f.close(); }
+  }
 });
 
 test('setup reports unavailable active runtime without claiming desired settings are active', async () => {
   const f = await fixture({ initial: { ttsArgs: ['without-command'] }, wizard: async (_ctx, options) => {
     assert.equal(options.speechContext.runtimeAvailable, false);
     assert.equal(options.speechContext.desiredReader, undefined);
+    assert.equal(options.speechContext.readerSelected, false);
     assert.equal(options.preview.values, null);
   } });
   try { await configure(f); assert.deepEqual(f.store.read(), { ttsArgs: ['without-command'] }); assert.deepEqual(f.audioAttempts, { capture: 0, playback: 0 }); }
@@ -282,17 +321,21 @@ test('setup reports unavailable active runtime without claiming desired settings
 });
 
 test('setup can have valid desired reader preferences while its active runtime remains unavailable', async () => {
-  const f = await fixture({ owner: 'orchestrator', initial: { ttsArgs: ['without-command'] }, wizard: async (_ctx, options) => {
-    assert.equal(options.speechContext.ownerVerified, true);
-    assert.equal(options.speechContext.runtimeAvailable, false);
-    assert.equal(options.speechContext.desiredReader, true);
-    assert.equal(options.preview.values.readerEnabled, true);
-  } });
-  try {
-    f.store.update({ ttsArgs: null, readerEnabled: true }); await configure(f);
-    assert.deepEqual(f.store.read(), { readerEnabled: true });
-    assert.deepEqual(f.audioAttempts, { capture: 0, playback: 0 });
-  } finally { await f.close(); }
+  for (const [raw, desired] of [['on', true], ['off', false]]) {
+    const f = await fixture({ initial: { ttsArgs: ['without-command'] }, rawFlags: { 'voice-reader': raw }, wizard: async (_ctx, options) => {
+      assert.equal(Object.hasOwn(options.speechContext, 'ownerVerified'), false);
+      assert.equal(options.speechContext.runtimeAvailable, false);
+      assert.equal(options.speechContext.activeReader, false);
+      assert.equal(options.speechContext.readerSelected, raw === 'on');
+      assert.equal(options.speechContext.desiredReader, desired);
+      assert.equal(options.preview.values.finalReaderEnabled, true);
+    } });
+    try {
+      f.store.update({ ttsArgs: null, finalReaderEnabled: true }); await configure(f);
+      assert.deepEqual(f.store.read(), { finalReaderEnabled: true });
+      assert.deepEqual(f.audioAttempts, { capture: 0, playback: 0 });
+    } finally { await f.close(); }
+  }
 });
 
 test('RPC, nonidle, pending input and active speech never open configuration UI', async () => {

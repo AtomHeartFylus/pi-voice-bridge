@@ -2,7 +2,7 @@ import { realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { isControlAction, isControlStatus } from './voice-control-contract.mjs';
 
-// iCUE launches this client indirectly through a fixed no-console GUI launcher.
+// Any hotkey/launcher tool may start this client indirectly through a fixed no-console GUI launcher.
 // No window activation, key injection, prompts, or automatic retries.
 export async function main(args, deps = {}) {
   const output = deps.output ?? (line => console.log(line));

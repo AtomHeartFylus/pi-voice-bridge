@@ -2,34 +2,60 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { EventEmitter } = require('node:events');
 
-async function fixture({ flag = 'on', persona = 'orchestrator', ready = true, mode = 'tui', duplicate = false, fail = false, speech, closeHook, missing = false, hasUI = true, busySteering = 'off', autoSend = 'off', allowSend = false } = {}) {
+// Plain Pi: there is deliberately no `pi.events` bus and no peer extension. Remote control needs BOTH an
+// effective-on setting and this process's raw --voice-control on flag.
+async function fixture({ flag = 'on', stored = {}, flags: extraFlags = {}, mode = 'tui', fail = false, speech, closeHook, hasUI = true, busySteering = 'off', autoSend = 'off', allowSend = false } = {}) {
   const { install } = await import(process.env.PI_VOICE_TEST_ENTRY || '../voice-review.ts');
-  const bus = new EventEmitter(), events = {}, flags = {}, shortcuts = {}, children = [], receivers = [], notices = [], submissions = [];
-  let owner = missing ? null : { persona, ready }, session = 'one', draft = '', idle = true, terminal;
-  bus.on('pi-persona:memory-owner:v1', q => { if (owner) { const value = { version: 1, provider: 'pi-persona', sessionId: q.sessionId, ...owner }; q.respond(value); if (duplicate) q.respond(value); } });
-  const pi = { events: { emit: (n, v) => bus.emit(n, v), on: (n, f) => { bus.on(n, f); return () => bus.off(n, f); } }, on: (n, f) => events[n] = f, registerFlag: (n, s) => flags[n] = s, getFlag: n => n === 'voice-orchestrator' ? flag : n === 'voice-busy-steering' ? busySteering : n === 'voice-auto-send' ? autoSend : flags[n]?.default,
+  const events = {}, flags = {}, shortcuts = {}, children = [], receivers = [], notices = [], submissions = [];
+  let session = 'one', draft = '', idle = true, terminal, controlFlag = flag;
+  const pi = { on: (n, f) => events[n] = f, registerFlag: (n, s) => flags[n] = s, getFlag: n => Object.hasOwn(extraFlags, n) ? extraFlags[n] : n === 'voice-control' ? controlFlag : n === 'voice-busy-steering' ? busySteering : n === 'voice-auto-send' ? autoSend : flags[n]?.default,
     registerShortcut: (n, s) => shortcuts[n] = s.handler, registerCommand() {}, sendUserMessage(text, options) { if (!allowSend) throw Error('forbidden'); submissions.push({ text, options }); } };
   const ctx = { mode, hasUI, isIdle: () => idle, hasPendingMessages: () => false, sessionManager: { getSessionId: () => session, getLeafId: () => 'leaf', getBranch: () => [{ id: 'leaf', type: 'message', message: { role: 'user' } }] }, ui: {
     getEditorText: () => draft, setEditorText: v => draft = v, notify: t => notices.push(t), setStatus() {}, setWidget() {}, onTerminalInput: f => { terminal = f; return () => terminal = null; } } };
   const spawn = () => { const c = new EventEmitter(); c.connected = true; c.sent = []; c.send = m => c.sent.push(m); c.kill = () => c.killed = true; children.push(c); return c; };
-  install(pi, { spawn, ...(speech ? { speech } : {}), createControlReceiver: async options => { if (fail) throw Error('in use'); const r = { ...options, closed: false, async close() { if (closeHook) await closeHook(); this.closed = true; } }; receivers.push(r); return r; } });
+  install(pi, { spawn, settingsStore: { read: () => structuredClone(stored), file: 'unused' }, ...(speech ? { speech } : {}), createControlReceiver: async options => { if (fail) throw Error('in use'); const r = { ...options, closed: false, async close() { if (closeHook) await closeHook(); this.closed = true; } }; receivers.push(r); return r; } });
   await events.session_start({}, ctx); await tick();
-  return { ctx, events, receivers, children, notices, shortcuts, submissions, setOwner: v => { owner = v; bus.emit('pi-persona:memory-owner-changed:v1', {}); }, setSession: v => session = v, setDraft: v => draft = v, setIdle: v => idle = v, key: v => terminal?.(v), bus };
+  return { ctx, events, receivers, children, notices, shortcuts, submissions, flags, setFlag: v => { controlFlag = v; }, setSession: v => session = v, setDraft: v => draft = v, setIdle: v => idle = v, key: v => terminal?.(v) };
 }
 const tick = () => new Promise(r => setImmediate(r));
 const request = (ms = 1000) => ({ signal: new AbortController().signal, deadline: performance.now() + ms });
 const cmd = (f, action, req = request()) => f.receivers.at(-1).onCommand(action, req);
 async function shutdown(f) { await f.events.session_shutdown({}, f.ctx); for (const c of f.children) c.emit('close', 1, null); }
 
-test('opt-in and live owner gates fail closed', async () => {
-  for (const options of [{ flag: 'off' }, { mode: 'rpc' }, { persona: 'other' }, { ready: false }, { persona: null }, { missing: true }, { hasUI: false }, { duplicate: true }]) {
-    const f = await fixture(options); assert.equal(f.receivers.length, 0); await shutdown(f);
+test('both the effective setting and the raw per-process flag are required; every other gate fails closed', async () => {
+  for (const options of [{ flag: 'off' }, { mode: 'rpc' }, { hasUI: false },
+    { flag: 'off', stored: { remoteControlEnabled: true } },                       // saved ON permits but never selects a recipient
+    { flag: 'on', stored: { remoteControlEnabled: false } },                       // saved OFF overrides CLI bootstrap
+    { flag: 'on', stored: { sttEnabled: false } },
+    { flag: 'off', stored: { orchestratorEnabled: true, readerEnabled: true } },   // legacy stored data is inert
+    { flag: 'off', flags: { 'voice-orchestrator': 'on', 'voice-orchestrator-reader': 'on' } }, // deprecated CLI flags are inert
+    { flag: 'on', stored: { orchestratorEnabled: true }, flags: { 'voice-orchestrator': 'on' }, mode: 'rpc' }]) {
+    const f = await fixture(options); assert.equal(f.receivers.length, 0, JSON.stringify(options)); await shutdown(f);
   }
 });
-test('readiness activates and role departure closes; binding follows new session', async () => {
-  const f = await fixture({ ready: false }); f.setOwner({ ready: true, persona: 'orchestrator' }); await tick(); assert.equal(f.receivers.length, 1);
-  f.setOwner({ ready: true, persona: 'other' }); await tick(); assert.equal(f.receivers[0].closed, true);
-  f.setSession('two'); f.setOwner({ ready: true, persona: 'orchestrator' }); await f.events.session_start({ reason: 'new' }, f.ctx); await tick(); assert.equal(f.receivers.at(-1).closed, false); await shutdown(f);
+test('saved absent/true/false x explicit flag off/on: absent+on is sufficient bootstrap consent, saved false always wins, saved true alone never selects a receiver', async () => {
+  const expected = { absent: { off: false, on: true }, true: { off: false, on: true }, false: { off: false, on: false } };
+  for (const [saved, row] of Object.entries(expected)) for (const [flag, binds] of Object.entries(row)) {
+    const stored = saved === 'absent' ? {} : { remoteControlEnabled: saved === 'true' };
+    const f = await fixture({ flag, stored }); assert.equal(f.receivers.length, binds ? 1 : 0, `saved ${saved}, flag ${flag}`); await shutdown(f);
+  }
+});
+test('saved ON plus this process\'s explicit flag binds; flag alone binds when nothing is saved; legacy/deprecated names never bind', async () => {
+  for (const options of [{ flag: 'on', stored: { remoteControlEnabled: true } }, { flag: 'on' }]) {
+    const f = await fixture(options); assert.equal(f.receivers.length, 1); await shutdown(f);
+  }
+  const f = await fixture({ flag: 'off', stored: { remoteControlEnabled: true, orchestratorEnabled: true }, flags: { 'voice-orchestrator': 'on' } });
+  assert.equal(f.receivers.length, 0); assert.ok(f.notices.some(n => /deprecated/i.test(n) && /no effect/i.test(n)), 'deprecated flag use is visible'); await shutdown(f);
+  const g = await fixture({ flag: 'off' });
+  for (const name of ['voice-orchestrator', 'voice-orchestrator-reader']) assert.match(g.flags[name].description, /DEPRECATED, no effect/);
+  assert.ok(g.flags['voice-control'] && g.flags['voice-reader']); await shutdown(g);
+});
+test('session replacement closes, revokes and rebinds only while the explicit flag is still on', async () => {
+  const f = await fixture({ stored: { remoteControlEnabled: true } }); const old = f.receivers[0]; assert.equal(f.receivers.length, 1);
+  f.setSession('two'); await f.events.session_start({ reason: 'new' }, f.ctx); await tick();
+  assert.equal(old.closed, true); assert.equal(f.receivers.length, 2); assert.equal(await old.onCommand('toggle', request()), 'unavailable');
+  f.setFlag('off'); await f.events.session_start({ reason: 'resume' }, f.ctx); await tick();
+  assert.equal(f.receivers.at(-1).closed, true); assert.equal(f.receivers.length, 2, 'no new receiver without this process\'s flag'); await shutdown(f);
 });
 test('remote start waits for recording ACK, helper disconnect after ACK is harmless, toggle finishes', async () => {
   const f = await fixture(); const controller = new AbortController(); let settled = false;
@@ -59,10 +85,19 @@ test('draft, busy, processing and stale session reject without queued start', as
   f.setSession('two'); assert.equal(await old.onCommand('toggle', request()), 'unavailable'); await f.events.session_shutdown({}, f.ctx); c.emit('close', 1, null);
   await f.events.session_start({ reason: 'resume' }, f.ctx); await tick(); assert.equal(await old.onCommand('toggle', request()), 'unavailable'); assert.equal(await cmd(f, 'status'), 'idle'); await shutdown(f);
 });
-test('role departure cancels external work and unsubscribes on shutdown', async () => {
-  const f = await fixture(); const p = cmd(f, 'toggle'); const c = f.children[0]; f.setOwner({ ready: true, persona: 'other' });
+test('losing the explicit flag at session replacement cancels external work; shutdown closes the receiver', async () => {
+  const f = await fixture(); const p = cmd(f, 'toggle'); const c = f.children[0]; f.setFlag('off');
+  assert.equal(await f.receivers[0].onCommand('status', request()), 'unavailable', 'a live flag change revokes the receiver immediately');
+  await f.events.session_start({ reason: 'resume' }, f.ctx);
   assert.equal(await p, 'cancel-requested'); await tick(); assert.equal(c.killed, true); assert.equal(f.receivers[0].closed, true);
-  await shutdown(f); assert.equal(f.bus.listenerCount('pi-persona:memory-owner-changed:v1'), 0);
+  await shutdown(f); assert.equal(f.receivers.length, 1);
+});
+test('an unconfirmed receiver close blocks reuse; local F6 and draft review still work', async () => {
+  let fail = true; const f = await fixture({ closeHook: async () => { if (fail) throw Error('not confirmed'); } });
+  await f.events.session_shutdown({}, f.ctx); assert.ok(f.notices.some(n => /shutdown not confirmed/.test(n)));
+  fail = false; f.setSession('two'); await f.events.session_start({ reason: 'new' }, f.ctx); await tick();
+  assert.equal(f.receivers.length, 1, 'broken close blocks any rebind'); f.shortcuts.f6(f.ctx); assert.equal(f.children.length, 1);
+  for (const c of f.children) c.emit('close', 1, null);
 });
 test('speech stop must be confirmed; revocation cannot start microphone later', async () => {
   for (const revoke of [false, true]) {
@@ -108,7 +143,7 @@ test('bind failure warns without disabling local F6', async () => {
   const f = await fixture({ fail: true }); assert.ok(f.notices.length); f.shortcuts.f6(f.ctx); assert.equal(f.children.length, 1); await shutdown(f);
 });
 
-test('busy G16 opt-in waits for recording ACK and requests one steer only after close', async () => {
+test('busy remote-toggle opt-in waits for recording ACK and requests one steer only after close', async () => {
   const f = await fixture({ busySteering: 'on', autoSend: 'on', allowSend: true });
   try {
     f.setIdle(false); let acknowledged = false;
@@ -125,7 +160,7 @@ test('busy G16 opt-in waits for recording ACK and requests one steer only after 
   } finally { await shutdown(f); }
 });
 
-test('busy G17 cancellation before recording ACK prevents late record and dispatch', async () => {
+test('busy remote cancellation before recording ACK prevents late record and dispatch', async () => {
   const f = await fixture({ busySteering: 'on', autoSend: 'on', allowSend: true });
   try {
     f.setIdle(false); const pending = cmd(f, 'toggle'); const child = f.children[0];

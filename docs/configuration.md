@@ -30,9 +30,12 @@ command; configuration and cancellation do not authorize a provider submission.
 
 Preparing a TTS backend alone does **not** make ordinary Pi typed replies spoken.
 Ordinary voice-reply playback requires voice attribution; the separately enabled
-all-final reader requires the verified Orchestrator owner, reader permission and
-active TTS. See [reader scope](voice-reader.md). Backend setup adds no new speech
-trigger and does not enable reader, remote control, auto-send or a persona.
+all-final reader requires launching/restarting Pi with `--voice-reader on` in that
+process, effective `finalReaderEnabled` permission and active TTS. Saved ON and
+`/reload` alone cannot select an unflagged process; saved OFF still wins. Selection
+lasts through conversation switches in the same process, with no in-session activation
+toggle. It does not require another extension or persona. See [reader scope](voice-reader.md). Backend setup adds no new speech
+trigger and does not enable reader, remote control or auto-send.
 Existing automation preferences are preserved.
 
 Selecting TTS-only shows this limitation before collecting paths or planning an
@@ -64,7 +67,7 @@ not a hardware test: inference, custom protocol, Python/native imports,
 microphone and playback remain untested. Options and argument values are redacted
 from diagnostic pages; this is not a credential store. Use Next/Back/Close to
 review bounded pages; Esc or a session/context change cancels the inspection.
-The command saves nothing, starts no process/audio and does not apply settings.
+The command saves nothing, starts no process/audio and does not apply settings. Saved reader/control permissions and this process's explicit selections are shown separately. Select reading by restarting with `--voice-reader on`; saving ON and `/reload` cannot select an unflagged process. Likewise, saved remote-control ON without `--voice-control on` does not require or start a receiver. Reader and control selection are independent.
 The standalone `scripts/doctor.js` inspects its own environment-bootstrap values,
 not the preferences or runtime of an existing Pi process.
 
@@ -87,8 +90,43 @@ For each enabled direction, choose one of these paths:
   uses Kokoro and a dedicated Python virtual environment. These are supported
   starting points, not requirements for other backends or languages.
 
-The reference defaults are Italian and Kokoro's `im_nicola`. Options allow other
-languages and voices supported by the selected adapter; see [backends](backends.md).
+For existing or newly installed reference Kokoro backends, the **TTS JSON options
+(Kokoro language/voice presets)** menu offers ready-to-use choices without JSON editing:
+
+| Preset | Language | Voice |
+| --- | --- | --- |
+| **English (US) — Heart** | `en-us` | `af_heart` |
+| **Italian — Nicola** | `it` | `im_nicola` |
+
+English is the first choice for a new backend; **Keep current** remains first
+when reusing an unchanged backend. Selecting a preset explicitly replaces the
+TTS options with that language/voice pair, which appears in the final plan before
+approval. It does not change existing settings automatically, detect the text's
+language, change STT transcription options or download different models/voices.
+Both voices are in the same pinned reference collection.
+
+Likewise, for existing or newly installed reference STT (Whisper/Silero), the
+**STT JSON options (Whisper language presets)** menu offers:
+
+| Preset | `sttOptions` |
+| --- | --- |
+| **English** | `{"language":"en"}` |
+| **Italian** | `{"language":"it"}` |
+
+English is first for a new backend; **Keep current** remains first when reusing
+an unchanged backend. Selecting a preset explicitly replaces only the STT
+options, which appear in the final plan before approval. It does not change TTS
+options, detect language, synchronize STT with TTS, download models or edit
+existing settings automatically. The two preset menus are independent: in Both
+mode you can choose Whisper **English** (`en`, the STT code) and Kokoro
+**English (US) — Heart** (`en-us`, the Kokoro code).
+
+**Edit**, **Clear** and **Inherit** remain available for advanced options. Custom
+backends keep their own JSON options without reference-specific presets; custom
+STT adapters get no Whisper presets. With no explicit TTS options, the adapter's
+fallback remains Italian and `im_nicola`; with no STT options (or after
+**Clear**), the reference STT adapter still defaults to Italian. See [backends](backends.md) for supported
+languages and voices.
 Capture and the reference setup target **Windows x64**; non-audio, provisioning
 and physical qualification remain separate. The wizard does not download Node,
 Python, the Visual C++ runtime or OS installers.

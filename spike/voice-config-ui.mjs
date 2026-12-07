@@ -2,7 +2,15 @@ import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { validateBackend } from './backend-config.mjs';
 
-export const LABELS = Object.freeze({ stt: 'STT', tts: 'TTS', both: 'Both', existing: 'Existing reference', custom: 'Custom compatible adapter', install: 'Install reference', keep: 'Keep current', edit: 'Edit', clear: 'Clear', inherit: 'Inherit', backendOnly: 'Continue backend-only preparation', chooseMode: 'Choose another mode', cancel: 'Cancel' });
+export const LABELS = Object.freeze({ stt: 'STT', tts: 'TTS', both: 'Both', existing: 'Existing reference', custom: 'Custom compatible adapter', install: 'Install reference', keep: 'Keep current', edit: 'Edit', clear: 'Clear', inherit: 'Inherit', sttEnglish: 'English', sttItalian: 'Italian', english: 'English (US) — Heart', italian: 'Italian — Nicola', backendOnly: 'Continue backend-only preparation', chooseMode: 'Choose another mode', cancel: 'Cancel' });
+const WHISPER_PRESETS = Object.freeze({
+  [LABELS.sttEnglish]: Object.freeze({ language: 'en' }),
+  [LABELS.sttItalian]: Object.freeze({ language: 'it' }),
+});
+const KOKORO_PRESETS = Object.freeze({
+  [LABELS.english]: Object.freeze({ language: 'en-us', voice: 'af_heart' }),
+  [LABELS.italian]: Object.freeze({ language: 'it', voice: 'im_nicola' }),
+});
 
 export async function openVoiceConfig(ctx, { file, initial = {}, preview, planReference, executeReference, prepare, validate, save, checkReviewed, describeReviewed, onEditorState, speechContext = {}, signal }) {
   if (ctx.mode !== 'tui' || !ctx.hasUI) { ctx.ui?.notify('/voice-bridge config requires interactive TUI', 'error'); return; }
@@ -50,12 +58,15 @@ export async function openVoiceConfig(ctx, { file, initial = {}, preview, planRe
     else remember(key, LABELS.keep);
     return result.value;
   };
-  const jsonDecision = async (key, sameBackend) => {
-    const label = key === 'ttsArgs' ? 'TTS JSON argv' : `${key.startsWith('stt') ? 'STT' : 'TTS'} JSON options`;
-    const choices = [...(sameBackend ? [LABELS.keep] : []), LABELS.edit, LABELS.clear, LABELS.inherit];
+  const jsonDecision = async (key, sameBackend, reference = false) => {
+    const presets = reference ? (key === 'sttOptions' ? WHISPER_PRESETS : KOKORO_PRESETS) : {};
+    const hint = reference ? (key === 'sttOptions' ? ' (Whisper language presets)' : ' (Kokoro language/voice presets)') : '';
+    const label = key === 'ttsArgs' ? 'TTS JSON argv' : `${key.startsWith('stt') ? 'STT' : 'TTS'} JSON options${hint}`;
+    const choices = [...(sameBackend ? [LABELS.keep] : []), ...Object.keys(presets), LABELS.edit, LABELS.clear, LABELS.inherit];
     const intent = await select(`${label} — explicit intent; visible, not credential storage. Inherit removes the saved override and may expose an environment value.${sameBackend ? '' : ' Backend changed: choose the new inputs explicitly.'}`, choices);
     remember(key, intent);
     if (intent === LABELS.keep) return;
+    if (Object.hasOwn(presets, intent)) { patch[key] = { ...presets[intent] }; return; }
     if (intent === LABELS.inherit) { patch[key] = null; return; }
     if (intent === LABELS.clear) { patch[key] = key === 'ttsArgs' ? [] : {}; return; }
     const known = preview?.values !== null || preview?.inputs?.[key]?.available === true || Object.hasOwn(initial, key) || sources[key] !== 'environment';
@@ -74,17 +85,20 @@ export async function openVoiceConfig(ctx, { file, initial = {}, preview, planRe
     for (;;) {
       mode = await select('Voice modes', [LABELS.stt, LABELS.tts, LABELS.both]);
       if (mode !== LABELS.tts) break;
-      const activeReader = speechContext.runtimeAvailable === true && speechContext.ownerVerified === true && speechContext.activeReader === true && speechContext.activeTts === true;
-      const snapshot = speechContext.ownerVerified !== true ? 'Snapshot: no verified Orchestrator owner.' : speechContext.runtimeAvailable !== true ? 'Snapshot: owner verified; active runtime unavailable.' : activeReader ? 'Snapshot: owner verified; reader enabled with active TTS.' : 'Snapshot: owner verified; reader not active.';
+      const activeReader = speechContext.runtimeAvailable === true && speechContext.activeReader === true && speechContext.activeTts === true;
+      const selection = speechContext.readerSelected === true ? '; process selected' : speechContext.readerSelected === false ? '; process not selected' : '';
+      const snapshot = speechContext.runtimeAvailable !== true ? 'Snapshot: active runtime unavailable.' : activeReader ? 'Snapshot: final reader enabled with active TTS.' : `Snapshot: final reader not active${selection}.`;
+      const pending = speechContext.runtimeAvailable === true && typeof speechContext.desiredReader === 'boolean' && speechContext.desiredReader !== speechContext.activeReader;
+      const inactive = speechContext.runtimeAvailable !== true || speechContext.activeTts !== true;
       const notice = [
         'TTS-only reading scope',
         'Backend setup alone does not read ordinary Pi typed replies.',
-        'All-final reading needs a verified Orchestrator owner',
-        'and explicitly enabled reader and TTS preferences.',
+        'Finals are read only with finalReaderEnabled=true, TTS, and a Pi',
+        'process launched/restarted with --voice-reader on; saved ON',
+        'plus /reload cannot select it. Legacy readerEnabled is inert.',
         'Reader/control/auto-send preferences are not changed.',
         snapshot,
-        ...(speechContext.runtimeAvailable === true && typeof speechContext.desiredReader === 'boolean' && speechContext.desiredReader !== speechContext.activeReader ? ['Saved/desired reader differs; preference reload pending.'] : []),
-        ...(speechContext.runtimeAvailable !== true || speechContext.activeTts !== true ? ['TTS/runtime not active; saved changes need explicit reload.'] : []),
+        ...(pending && inactive ? ['Reader differs; TTS/runtime off: preference reload pending.'] : pending ? ['Saved/desired final reader differs; preference reload pending.'] : inactive ? ['TTS/runtime not active; saved changes need explicit reload.'] : []),
       ].join('\n');
       const intent = await select(notice, [LABELS.backendOnly, LABELS.chooseMode, LABELS.cancel]);
       if (intent === LABELS.backendOnly) break;
@@ -93,7 +107,7 @@ export async function openVoiceConfig(ctx, { file, initial = {}, preview, planRe
     patch.sttEnabled = mode !== LABELS.tts; patch.ttsEnabled = mode !== LABELS.stt;
     for (const kind of ['stt', 'tts']) {
       if (!patch[`${kind}Enabled`]) continue;
-      const choice = await select(`${kind.toUpperCase()} backend — reference defaults are local Italian/Nicola; options may select other supported languages/voices`, [LABELS.existing, LABELS.custom, LABELS.install]);
+      const choice = await select(`${kind.toUpperCase()} backend — reference ${kind === 'tts' ? 'Kokoro' : 'Whisper'} offers English/Italian presets and advanced options`, [LABELS.existing, LABELS.custom, LABELS.install]);
       let sameBackend = false;
       if (choice === LABELS.install) {
         const directory = await input(`${kind} new absolute directory`, '', abs);
@@ -122,7 +136,7 @@ export async function openVoiceConfig(ctx, { file, initial = {}, preview, planRe
         await jsonDecision('ttsArgs', sameBackend);
         if (Object.hasOwn(patch, 'ttsArgs') && !isDeepStrictEqual(patch.ttsArgs, current.ttsArgs)) sameBackend = false;
       }
-      await jsonDecision(`${kind}Options`, sameBackend);
+      await jsonDecision(`${kind}Options`, sameBackend, choice !== LABELS.custom);
     }
     const effective = await call(() => prepare({ ...patch }));
     const resolved = describeReviewed ? await call(() => describeReviewed({ ...patch })) : { values: effective, sources: {} };

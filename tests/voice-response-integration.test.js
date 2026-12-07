@@ -70,7 +70,8 @@ async function fixture(t, options = {}) {
     idle = true; events.agent_settled?.({ type: 'agent_settled', aborted: extra.aborted ?? false }, ctx);
     assert.deepEqual(messages, original, 'displayed response, thought and tool content are never rewritten');
   };
-  const pi = { events: { emit(name, query) { if (name === 'pi-persona:memory-owner:v1' && options.persona) query.respond({ version: 1, provider: 'pi-persona', sessionId: query.sessionId, persona: options.persona, ready: true }); }, on() { return () => {}; } },
+  // Plain Pi: deliberately no `events` bus.
+  const pi = {
     registerFlag: (name, spec) => { flags[name] = spec; }, getFlag: name => Object.hasOwn(options.flags || {}, name) ? options.flags[name] : flags[name]?.default,
     on: (name, fn) => { events[name] = fn; }, registerShortcut: (key, spec) => { shortcuts[key] = spec.handler; }, registerCommand: (name, spec) => { commands[name] = spec.handler; },
     sendUserMessage: (text, opts) => { submissions.push({ text, opts }); startRun(text, 'extension'); } };
@@ -346,25 +347,8 @@ for (const scenario of ['aborted', 'error', 'custom', 'branch']) test(`voice rep
   assert.equal(f.speeches.length, 0);
 });
 
-test('F6 stops ordinary speech with reader enabled and waits for close', async t => {
-  const f = await fixture(t, { flags: { 'voice-auto-send': 'on', 'voice-orchestrator-reader': 'on' } });
-  await f.record(); f.reply();
-  await f.shortcuts.f6(f.ctx);
-  assert.equal(f.speeches[0].stops, 1); assert.equal(f.children.length, 1);
-  f.closeSpeech({ ok: false, reason: 'cancelled' }); await tick();
-  assert.equal(f.children.length, 2);
-});
-
-test('reader eligibility cannot prevent interruption of actual ordinary playback', async t => {
-  const options = { persona: 'other', flags: { 'voice-auto-send': 'on', 'voice-orchestrator-reader': 'on' } };
-  const f = await fixture(t, options); await f.record(); f.reply();
-  options.persona = 'orchestrator';
-  f.key('x');
-  assert.equal(f.speeches[0].stops, 1, 'actual ordinary owner must be interrupted even when reader becomes eligible');
-  f.closeSpeech({ ok: false, reason: 'cancelled' }); await tick();
-  assert.equal(f.children.length, 1);
-});
-
+// With the opt-in reader enabled, attributed replies are read by the reader (final-reader-integration.test.js covers
+// F6/stop/close semantics there); ordinary playback below therefore runs with the reader off.
 test('F6 stops speech and waits for actual close before starting the next capture', async t => {
   const f = await fixture(t, { flags: { 'voice-auto-send': 'on' } }); await f.record(); f.reply();
   await f.shortcuts.f6(f.ctx);
@@ -393,14 +377,14 @@ test('unconfirmed audio stop blocks capture even when close arrives later', asyn
 
 for (const reader of ['off', 'on']) test(`local F6 waits for confirmed shared speech close without a local playback owner (reader ${reader})`, async t => {
   const foreign = {};
-  const f = await fixture(t, { foreignSpeech: foreign, flags: { 'voice-orchestrator-reader': reader } });
+  const f = await fixture(t, { foreignSpeech: foreign, flags: { 'voice-reader': reader } });
   f.shortcuts.f6(f.ctx); assert.equal(f.children.length, 0);
   foreign.close(); await tick();
   assert.equal(f.children.length, 1, 'confirmed shared closure must allow the still-fresh local request');
 });
 
-for (const reader of ['off', 'on']) {
-  const flags = { 'voice-auto-send': 'on', 'voice-orchestrator-reader': reader };
+for (const reader of ['off']) {
+  const flags = { 'voice-auto-send': 'on', 'voice-reader': reader };
   test(`ordinary rejected stop blocks capture after close (reader ${reader})`, async t => {
     const f = await fixture(t, { flags, stopRejects: true });
     await f.record(); f.reply(); await f.shortcuts.f6(f.ctx); await tick();

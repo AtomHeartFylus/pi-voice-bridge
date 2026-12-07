@@ -24,6 +24,8 @@ test('first page gives an actionable, honest snapshot diagnosis', async () => {
     [{ running: false }, /runtime unavailable/i, /review/i],
     [{ active, checks: [{ code: 'stt.adapter', status: 'missing/invalid' }] }, /active static check failed/i, /review/i],
     [{ active, checks: ok, pendingReload: ['sttRuntime'] }, /pending activation/i, /desired.*not checked/i],
+    [{ active, checks: ok, pendingReload: ['finalReaderEnabled'] }, /pending activation/i, /desired.*not checked/i],
+    [{ active, checks: ok, pendingReload: ['remoteControlEnabled'] }, /pending activation/i, /desired.*not checked/i],
     [{ active, checks: [] }, /not checked/i, /review/i],
     [{ active: { sttEnabled: false, ttsEnabled: false }, checks: ok }, /both.*disabled/i, /review/i],
     [{ active, checks: ok }, /active static checks passed/i, /inference.*audio.*untested/i],
@@ -40,12 +42,14 @@ test('completion requires every selected schema row including optional enabled c
   const snapshots = [
     [{ sttEnabled: true, ttsEnabled: false, sttAdapter: '/adapter' }, ['stt.capture.0', 'stt.capture.1', 'stt.adapter']],
     [{ sttEnabled: true, ttsEnabled: true }, ['stt.capture.0', 'stt.capture.1', 'stt.reference.0', 'stt.reference.1', 'stt.model.0', 'stt.model.1', 'tts.python', 'tts.model.0', 'tts.model.1']],
-    [{ sttEnabled: false, ttsEnabled: true, ttsCommand: '/adapter', orchestratorEnabled: true }, ['tts.adapter', 'control.host']],
+    [{ sttEnabled: true, ttsEnabled: false, sttAdapter: '/adapter', remoteControlEnabled: true }, ['stt.capture.0', 'stt.capture.1', 'stt.adapter', 'control.host'], true],
+    [{ sttEnabled: true, ttsEnabled: false, sttAdapter: '/adapter', remoteControlEnabled: true }, ['stt.capture.0', 'stt.capture.1', 'stt.adapter'], false],
+    [{ sttEnabled: false, ttsEnabled: true, ttsCommand: '/adapter', remoteControlEnabled: true }, ['tts.adapter'], true],
   ];
-  for (const [active, required] of snapshots) {
-    const optional = [{ code: 'execution', status: 'not-checked' }, ...(!active.orchestratorEnabled ? [{ code: 'control.host', status: 'not-checked' }] : []), ...(!active.sttEnabled ? [{ code: 'stt', status: 'not-required' }] : []), ...(!active.ttsEnabled ? [{ code: 'tts', status: 'not-required' }] : [])];
+  for (const [active, required, controlSelected = false] of snapshots) {
+    const optional = [{ code: 'execution', status: 'not-checked' }, ...(!required.includes('control.host') ? [{ code: 'control.host', status: 'not-checked' }] : []), ...(!active.sttEnabled ? [{ code: 'stt', status: 'not-required' }] : []), ...(!active.ttsEnabled ? [{ code: 'tts', status: 'not-required' }] : [])];
     const rows = required.map(code => ({ code, status: 'ok' }));
-    const check = async (checks, expected) => { const h = harness({ active, checks }); await h.run(); assert.match(h.dialogs[0][0].replace(/\s+/g, ' '), expected); };
+    const check = async (checks, expected) => { const h = harness({ active, checks, controlSelected }); await h.run(); assert.match(h.dialogs[0][0].replace(/\s+/g, ' '), expected); };
     await check([...rows, ...optional], /active static checks passed/i);
     for (const row of rows) {
       await check([...rows.filter(item => item !== row), ...optional], /not checked or incomplete/i);
@@ -90,9 +94,33 @@ test('abort prevents stale UI; non-TUI is inert', async () => {
 });
 
 test('known runtime flags are displayed and absent saved fields are inherited', async () => {
-  const h = harness({ saved: {}, desired: { readerEnabled: true, orchestratorEnabled: true, busySteering: true, controlHost: '/control' } });
+  const h = harness({ saved: {}, desired: { finalReaderEnabled: true, remoteControlEnabled: true, busySteering: true, controlHost: '/control' } });
   visitAll(h); await h.run();
-  for (const value of ['readerEnabled: true', 'orchestratorEnabled: true', 'busySteering: true', 'controlHost: /control', 'ttsEnabled: INHERIT']) assert.ok(text(h).includes(value), value);
+  for (const value of ['finalReaderEnabled: true', 'remoteControlEnabled: true', 'busySteering: true', 'controlHost: /control', 'ttsEnabled: INHERIT']) assert.ok(text(h).includes(value), value);
+});
+
+test('legacy saved modes are explicitly inert and process selection is not inferred from permission', async () => {
+  const h = harness({ saved: { readerEnabled: true, orchestratorEnabled: true }, desired: { finalReaderEnabled: false, remoteControlEnabled: false }, active: { finalReaderEnabled: false, remoteControlEnabled: true }, controlSelected: false });
+  visitAll(h); await h.run();
+  assert.match(text(h), /readerEnabled: true \(legacy, inert\)/);
+  assert.match(text(h), /orchestratorEnabled: true \(legacy, inert\)/);
+  assert.match(text(h), /Remote receiver selected for this process: no/);
+  assert.match(text(h), /finalReaderEnabled: false/);
+  const selected = harness({ controlSelected: true }); visitAll(selected); await selected.run();
+  assert.match(text(selected), /Remote receiver selected for this process: yes/);
+});
+
+test('reader selection is process-scoped, independent of control and never inferred from saved ON', async () => {
+  for (const readerSelected of [false, true]) for (const controlSelected of [false, true]) {
+    const h = harness({ saved: { finalReaderEnabled: true }, active: { finalReaderEnabled: true, ttsEnabled: true }, readerSelected, controlSelected });
+    visitAll(h); await h.run();
+    assert.match(text(h), new RegExp(`Reader selected for this process: ${readerSelected ? 'yes' : 'no'}`));
+    assert.match(text(h), new RegExp(`Remote receiver selected for this process: ${controlSelected ? 'yes' : 'no'}`));
+    assert.match(text(h), /restart Pi with --voice-reader on/i);
+    assert.match(text(h), /Saving ON and \/reload cannot select an unflagged process/i);
+  }
+  const h = harness({ saved: { finalReaderEnabled: true }, active: { finalReaderEnabled: true } });
+  visitAll(h); await h.run(); assert.match(text(h), /Reader selected for this process: no/);
 });
 
 test('long unbroken paths and control characters cannot escape bounded page rows', async () => {

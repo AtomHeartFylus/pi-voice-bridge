@@ -36,10 +36,8 @@ async function fixture(t, options = {}) {
     stop: async () => speeches.at(-1)?.stop() ?? true };
   // Avoid relying on real time, audio devices or an installed host in this suite.
   const timers = { setInterval(fn) { const timer = { fn }; intervals.add(timer); return timer; }, clearInterval(timer) { intervals.delete(timer); } };
-  const pi = { events: { emit(name, query) {
-      if (options.reader && name === 'pi-persona:memory-owner:v1') query.respond({ version: 1, provider: 'pi-persona', sessionId: query.sessionId, persona: 'orchestrator', ready: true });
-    }, on: () => () => {} },
-    registerFlag: (name, spec) => { flags[name] = spec; }, getFlag: name => name === 'voice-auto-send' || (options.reader && name === 'voice-orchestrator-reader') ? 'on' : flags[name]?.default,
+  const pi = {
+    registerFlag: (name, spec) => { flags[name] = spec; }, getFlag: name => name === 'voice-auto-send' || (options.reader && name === 'voice-reader') ? 'on' : flags[name]?.default,
     registerShortcut: (key, spec) => { shortcuts[key] = spec.handler; }, registerCommand: (name, spec) => { commands[name] = spec.handler; },
     on: (name, fn) => { events[name] = fn; },
     sendUserMessage(text) {

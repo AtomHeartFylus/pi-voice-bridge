@@ -67,6 +67,10 @@ Pi supplies its SDK/TUI peers; do not bundle a private host copy in the artifact
 - Preserve draft-by-default and optional auto-send, steering, reader and remote
   control. Do not silently broaden which messages are spoken. In particular,
   fixing TTS-only configuration is not permission to read every final response.
+  Saved reader/control permission does not select a process: require raw
+  `--voice-reader on` / `--voice-control on` respectively; saved OFF wins.
+  Reader selection lasts through in-process conversation changes, but queued
+  session/branch provenance does not change. There is no in-session reader toggle.
 - Keep ownership until actual closure. A kill request, timeout or protocol `done`
   frame is not proof of child or descendant termination. Prevent capture/playback
   overlap, late starts and reuse after an unconfirmed stop.
@@ -124,8 +128,10 @@ set the documented host root too; never infer the user's global npm installation
 - Keep unit/contracts, real Pi API, package lifecycle, native control, provisioning,
   physical audio and human usability as separate qualification tiers. Static doctor
   success does not prove inference, a compatible adapter or a working device.
-- `npm run smoke:stt` loads real models and a local audio fixture; `npm run smoke:tts`
-  is a separate playback smoke. F6 and `/voice` initiate capture. None belongs to the
+- `npm run smoke:stt -- --help` is effect-free; an actual STT smoke requires explicit
+  user audio/expected text and reviewed converter/runtime/model paths, and runs real
+  inference. See the [tool guide](scripts/README.md#explicit-stt-smoke).
+  `npm run smoke:tts` is a separate playback smoke. F6 and `/voice` initiate capture. None belongs to the
   routine non-audio regression gate; inspect behavior and obtain applicable consent.
 - Real model/runtime downloads, inference, microphone/playback and Pi provider calls
   require their own scope. Local speech processing does not make provider submission local.

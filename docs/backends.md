@@ -37,7 +37,7 @@ without echoing raw adapter options or errors.
 
 A configured TTS backend is not a generic typed-reply reader. Ordinary playback
 remains voice-attributed; the optional all-final reader has separate enabled-mode
-and verified Orchestrator-owner prerequisites. TTS-only setup explicitly offers
+and current-session/branch provenance requirements. TTS-only setup explicitly offers
 [backend-only preparation](configuration.md#tts-only-is-backend-preparation-not-a-generic-reader)
 without adding a speech trigger or enabling reader, remote control or auto-send.
 Saved/pending preferences are not an active reading permission.
@@ -131,6 +131,14 @@ adapter-owned cleanup; a module path is not an OS sandbox.
 With no `sttAdapter`, the reference uses pinned local Whisper/Silero assets.
 Its supported option is `language` (default `it`), checked against the selected
 model's capabilities. Its asset, CPU and VAD checks are reference-specific.
+The [configuration wizard](configuration.md#choose-existing-components-or-install-a-reference-configuration)
+offers **English** (`{"language":"en"}`) and **Italian** (`{"language":"it"}`)
+presets for reference Whisper, alongside advanced JSON editing. Choosing one
+replaces only `sttOptions` after review and approval; it does not change TTS
+options, detect or synchronize language, or download models. Without
+`sttOptions` (or after **Clear**) the adapter still defaults to `it`. Custom STT
+adapters get no Whisper presets. `en` is the STT code; reference Kokoro uses
+`en-us`.
 
 ## TTS adapter contract
 
@@ -161,9 +169,7 @@ do not put secrets in them.
 Ordinary voice-attributed finals of **4,097–65,536 UTF-16 code units** use ordered
 segmented requests under these same wire limits. Short replies retain the single-
 text path. Larger or invalid finals start no speech and remain available as full
-conversation text; nothing is truncated or summarized. This does not extend the
-ordinary Exocom-origin single-text path or change the optional reader's admission
-and resume rules.
+conversation text; nothing is truncated or summarized. This does not change the optional reader's separate admission and resume rules.
 
 The full reply and every batch payload, including configured options, are checked
 before playback starts. Partitioned pieces preserve the source exactly, including
@@ -182,7 +188,7 @@ diagnostics remain blocked until the logical reply ends.
 
 With the conversation editor focused, typing, F6, Esc, explicit cancellation or
 a context change stops remaining ordinary speech, including a child-free gap. It does not acquire the
-Orchestrator reader's persistent resume behavior, and uncertain/failed playback
+optional final-response reader's persistent resume behavior, and uncertain/failed playback
 is not retried automatically. Unconfirmed closure still blocks competing audio
 and capture; elapsed time or a kill request never releases ownership. Existing
 per-child deadlines still apply (eight minutes): an admitted length is not a
@@ -225,7 +231,13 @@ workers they create when terminated.
 
 With no `ttsCommand`, the bundled Kokoro adapter is selected. It supports
 `ttsOptions.voice` and `ttsOptions.language`; its defaults are `im_nicola` and
-`it`. The reference adapter supports only `it`, `en-us` and `en-gb`; other languages require a compatible custom backend. Non-Italian synthesis does not apply the Italian pronunciation lexicon.
+`it`. The [configuration wizard](configuration.md#choose-existing-components-or-install-a-reference-configuration)
+offers **English (US) — Heart** (`en-us` / `af_heart`) and **Italian — Nicola**
+(`it` / `im_nicola`) presets for reference Kokoro, alongside advanced JSON editing.
+Choosing a preset changes only TTS options after review and approval, not STT
+language or existing settings by default. The reference adapter supports only
+`it`, `en-us` and `en-gb`; other languages require a compatible custom backend.
+Non-Italian synthesis does not apply the Italian pronunciation lexicon.
 The selected voice must exist in that adapter's pinned voice collection. Other
 engines can expose different voices and options through their own adapter.
 

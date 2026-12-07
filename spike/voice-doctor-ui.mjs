@@ -1,5 +1,6 @@
 // Presentation only: no persistence, activation or resource checks.
-const FIELDS = ['sttEnabled', 'ttsEnabled', 'autoSend', 'maxSeconds', 'orchestratorEnabled', 'readerEnabled', 'busySteering', 'sttRuntime', 'sttModels', 'kokoroDir', 'python', 'controlHost', 'sttAdapter', 'ttsCommand', 'ttsArgs', 'sttOptions', 'ttsOptions'];
+const FIELDS = ['sttEnabled', 'ttsEnabled', 'autoSend', 'maxSeconds', 'remoteControlEnabled', 'finalReaderEnabled', 'busySteering', 'sttRuntime', 'sttModels', 'kokoroDir', 'python', 'controlHost', 'sttAdapter', 'ttsCommand', 'ttsArgs', 'sttOptions', 'ttsOptions'];
+const LEGACY_INERT = ['readerEnabled', 'orchestratorEnabled'];
 const SECRET_FIELDS = new Set(['ttsArgs', 'sttOptions', 'ttsOptions']);
 const PENDING = new Set([...FIELDS, 'configuration', 'runtime disabled']);
 function clean(value, limit = 512) {
@@ -21,16 +22,17 @@ function wrap(text) {
 }
 function configLines(value, saved = false) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return ['unavailable'];
-  const fields = FIELDS.filter(key => saved || Object.hasOwn(value, key));
+  const fields = [...FIELDS.filter(key => saved || Object.hasOwn(value, key)), ...(saved ? LEGACY_INERT.filter(key => Object.hasOwn(value, key)) : [])];
   if (!fields.length) return ['(no recognized settings)'];
   return fields.map(key => {
     const item = value[key];
     if (item === undefined) return `${key}: INHERIT`;
+    if (LEGACY_INERT.includes(key)) return `${key}: ${typeof item === 'boolean' ? item : '(invalid value)'} (legacy, inert)`;
     if (SECRET_FIELDS.has(key)) return `${key}: configured (redacted)${key === 'ttsArgs' && Array.isArray(item) ? `; ${item.length} argv items` : ''}`;
     return `${key}: ${['boolean', 'number', 'string'].includes(typeof item) ? clean(item) : '(invalid value)'}`;
   });
 }
-function summary({ savedInvalid, desiredInvalid, running, active, pendingReload, checks }) {
+function summary({ savedInvalid, desiredInvalid, running, active, pendingReload, checks, controlSelected }) {
   if (savedInvalid) return ['Saved preferences invalid.', 'Review saved preferences; original data was not changed.'];
   if (desiredInvalid) return ['Desired configuration invalid.', 'Review desired configuration.'];
   if (!running) return ['Active runtime unavailable.', 'Review runtime status and configuration.'];
@@ -41,7 +43,7 @@ function summary({ savedInvalid, desiredInvalid, running, active, pendingReload,
   const required = [];
   if (active?.sttEnabled === true) required.push('stt.capture.0', 'stt.capture.1', ...(active.sttAdapter ? ['stt.adapter'] : ['stt.reference.0', 'stt.reference.1', 'stt.model.0', 'stt.model.1']));
   if (active?.ttsEnabled === true) required.push(...(active.ttsCommand ? ['tts.adapter'] : ['tts.python', 'tts.model.0', 'tts.model.1']));
-  if (active?.orchestratorEnabled === true) required.push('control.host');
+  if (active?.sttEnabled === true && active.remoteControlEnabled === true && controlSelected === true) required.push('control.host');
   const complete = selected.length > 0 && required.every(code => {
     const rows = checks.filter(c => c?.code === code);
     return rows.length === 1 && rows[0].status === 'ok';
@@ -49,13 +51,21 @@ function summary({ savedInvalid, desiredInvalid, running, active, pendingReload,
   if (!complete) return ['Active static checks not checked or incomplete.', 'Review check details and configuration.'];
   return ['Active static checks passed.', 'Inference and audio untested; review details before use.'];
 }
-export async function openVoiceDoctor(ctx, { saved, desired, active, pendingReload = [], running = true, checks = [], signal, savedInvalid = false, desiredInvalid = false } = {}) {
+export async function openVoiceDoctor(ctx, { saved, desired, active, pendingReload = [], running = true, checks = [], signal, savedInvalid = false, desiredInvalid = false, controlSelected = false, readerSelected = false } = {}) {
   if (ctx?.mode !== 'tui' || ctx.hasUI !== true || !ctx.ui?.select || signal?.aborted) return;
   const sections = [
-    ['Diagnosis', summary({ savedInvalid, desiredInvalid, running, active, pendingReload, checks })],
+    ['Diagnosis', summary({ savedInvalid, desiredInvalid, running, active, pendingReload, checks, controlSelected })],
     ['Saved preferences (USER scope)', savedInvalid ? ['invalid saved preferences; original data was not changed'] : configLines(saved, true)],
     ['Resolved desired configuration (saved > CLI bootstrap > environment > defaults)', desiredInvalid ? ['invalid desired configuration'] : configLines(desired)],
     ['Active runtime snapshot', running ? configLines(active) : ['unavailable: runtime is not running']],
+    ['Process reader and control selection', [
+      `Reader selected for this process: ${readerSelected === true ? 'yes' : 'no'}.`,
+      'To select the reader, restart Pi with --voice-reader on.',
+      'Saving ON and /reload cannot select an unflagged process.',
+      'Reading also needs effective finalReaderEnabled permission and active TTS; saved OFF wins.',
+      `Remote receiver selected for this process: ${controlSelected === true ? 'yes' : 'no'}.`,
+      'Reader and control selection are independent; selection does not prove startup, recording or audible playback.',
+    ]],
     ['Pending reload (loaded preferences vs desired; no automatic changes)', pendingReload.filter(key => PENDING.has(key)).map(key => clean(key, 80))],
   ];
   for (const check of checks.slice(0, 12)) {

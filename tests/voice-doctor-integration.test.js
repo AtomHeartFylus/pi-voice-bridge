@@ -144,3 +144,25 @@ test('concurrent doctor and noninteractive/busy requests do not start checks or 
     finally { await blocked.close(); }
   }
 });
+
+for (const reader of ['off', 'on']) for (const control of ['off', 'on']) test(`doctor receives both raw process selections independent of saved permissions (reader ${reader}, control ${control})`, async () => {
+  const f = await fixture({ initial: { finalReaderEnabled: true, remoteControlEnabled: true } });
+  try {
+    f.flags['voice-reader'] = reader; f.flags['voice-control'] = control;
+    await f.doctor();
+    const report = f.reports[0];
+    assert.equal(report.readerSelected, reader === 'on'); assert.equal(report.controlSelected, control === 'on');
+    assert.equal(report.saved.finalReaderEnabled, true); assert.equal(report.desired.finalReaderEnabled, true); assert.equal(report.active.finalReaderEnabled, true, 'snapshots keep PERMISSION; selection is a separate raw boolean');
+    assert.equal(f.checks[0].selectors.requireControlHost, control === 'on', 'control host is required only for a selected process');
+    assert.deepEqual(f.children, []);
+  } finally { await f.close(); }
+});
+
+test('doctor captures the raw selections before awaiting checks, so later flag changes cannot change the report', async () => {
+  const f = await fixture({ inspect: async () => { f.flags['voice-reader'] = 'off'; f.flags['voice-control'] = 'off'; } });
+  try {
+    f.flags['voice-reader'] = 'on'; f.flags['voice-control'] = 'on';
+    await f.doctor();
+    assert.equal(f.reports[0].readerSelected, true); assert.equal(f.reports[0].controlSelected, true);
+  } finally { await f.close(); }
+});

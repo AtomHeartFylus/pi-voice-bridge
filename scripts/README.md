@@ -28,6 +28,34 @@ Speech/model smoke commands live under [`spike/`](../spike/README.md); their rea
 inference/playback effects differ from the non-audio gate. Packaging and real-Pi
 API checks live under `tests/` and are documented in the installation guide.
 
+## Explicit STT smoke
+
+`npm run smoke:stt -- --help` describes the source-checkout tool without loading
+models or starting conversion. An actual smoke is **real local inference**, not
+a routine regression check. It requires separately reviewed existing reference
+models/runtime, your own audio file, an exact expected transcript and FFmpeg for
+file conversion. It uses no private fixture or workstation-specific executable.
+Paths below are placeholders; replace them with reviewed absolute paths:
+
+```powershell
+$env:PI_VOICE_STT_RUNTIME = 'D:/VoiceBridge/stt/runtime'
+$env:PI_VOICE_STT_MODELS = 'D:/VoiceBridge/stt/models'
+npm run smoke:stt -- --audio 'D:/reviewed-audio/sample.wav' --expect 'This is a test.' --language en --ffmpeg 'C:/reviewed-tools/ffmpeg.exe'
+$smokeExit = $LASTEXITCODE
+if ($smokeExit -ne 0) { throw "STT smoke failed: $smokeExit" }
+```
+
+`--language` defaults to `it`, matching the reference adapter; specify it explicitly
+for another supported language. Exit codes are 0 for success/help, 1 for runtime
+or transcript mismatch, and 2 for invalid usage. Missing required flags, invalid
+argument syntax, or unavailable audio/converter files fail before conversion.
+Model size/hash checks run after conversion and before native loading or inference;
+invalid models therefore stop inference but may follow an FFmpeg conversion.
+A transcript mismatch is a failure, not a successful diagnostic printout. Model
+pins and runtime checks still apply; nothing is downloaded or repaired automatically.
+This path does not open the microphone or play audio, and does not qualify
+capture devices, another adapter or provider submission.
+
 Superseded one-off setup helpers, when archived, are retained byte-for-byte under
 `docs/evidence/archive/legacy-material-2026-11-25/` locally. They are historical
 material, not alternative current setup instructions. Use `/voice-bridge config`

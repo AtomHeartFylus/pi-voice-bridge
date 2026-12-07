@@ -5,18 +5,16 @@ const path = require('node:path');
 const { pathToFileURL, fileURLToPath } = require('node:url');
 const tick = () => new Promise(resolve => setImmediate(resolve));
 
-test('wire acknowledgements survive G16 stop and capture close gates FIFO resume', async t => {
+test('wire acknowledgements survive remote toggle stop and capture close gates FIFO resume', async t => {
   const requested = process.env.PI_VOICE_TEST_ENTRY;
   const entry = requested?.startsWith('file:') ? fileURLToPath(requested) : path.resolve(requested || path.join(__dirname, '../voice-review.ts'));
   const { install } = await import(pathToFileURL(entry).href);
   const api = await import(pathToFileURL(path.join(path.dirname(entry), 'spike/response-speech.mjs')).href);
-  const bus = new EventEmitter(), events = {}, flags = {}, receivers = [], speechChildren = [], captures = [], notices = [], branch = [];
+  const events = {}, flags = {}, receivers = [], speechChildren = [], captures = [], notices = [], branch = [];
   let captureOpen = false;
-  bus.on('pi-persona:memory-owner:v1', q => q.respond({ version: 1, provider: 'pi-persona', sessionId: q.sessionId, persona: 'orchestrator', ready: true }));
   const pi = {
-    events: { emit: (n, v) => bus.emit(n, v), on: (n, f) => { bus.on(n, f); return () => bus.off(n, f); } },
     on: (n, f) => events[n] = f, registerFlag: (n, s) => flags[n] = s,
-    getFlag: n => ({ 'voice-orchestrator-reader': 'on', 'voice-orchestrator': 'on', 'voice-tts': 'on', 'voice-busy-steering': 'on' })[n] ?? flags[n]?.default,
+    getFlag: n => ({ 'voice-reader': 'on', 'voice-control': 'on', 'voice-tts': 'on', 'voice-busy-steering': 'on' })[n] ?? flags[n]?.default,
     registerShortcut() {}, registerCommand() {}, sendUserMessage() { throw Error('unexpected submission'); },
   };
   const ctx = { mode: 'tui', hasUI: true, isIdle: () => false, hasPendingMessages: () => false,

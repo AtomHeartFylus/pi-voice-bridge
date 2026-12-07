@@ -73,11 +73,11 @@ The npm registry route and the pinned Git source route are:
 
 ```bash
 pi install npm:pi-voice-bridge
-pi install git:github.com/AtomHeartFylus/pi-voice-bridge@v0.1.2
+pi install git:github.com/AtomHeartFylus/pi-voice-bridge@v0.1.3
 ```
 
-For version 0.1.2, Git tag `v0.1.2` and npm must use identical bytes for the
-50 packaged files. A Git checkout also includes repository-only development files.
+For version 0.1.3, Git tag `v0.1.3` and npm must use identical bytes for the
+54 packaged files. A Git checkout also includes repository-only development files.
 Pre-release qualification is scoped to offline archive installation and the real Pi
 loader; Git source CLI qualification is scoped to a local mirror, not GitHub transport.
 Public-registry installation, update and removal are outside that gate and need
@@ -376,7 +376,7 @@ engines or publish to npm. Actual installation, source-switch and removal accept
 approved operations; real provisioning and listening
 require separate environment/device and network/audio consent.
 
-## Optional Orchestrator remote control
+## Optional Windows remote control
 
 This is not needed for F6/F7. It requires Windows .NET Framework x64 with the local
 compiler `%SystemRoot%/Microsoft.NET/Framework64/v4.0.30319/csc.exe`. If missing,
@@ -391,8 +391,15 @@ The builders write only their own marked directories under `.cache`. Do not copy
 prebuilt executables: launchers embed absolute paths to Node and
 `spike/voice-hotkey.mjs`, so rebuild them after every move. Manually assign
 `.cache/voice-control-launchers/voice-toggle.exe` and `voice-cancel.exe` to the
-desired keys (e.g. iCUE). Start **only** the desired Orchestrator session with
-`--voice-orchestrator on`; launchers start/stop or cancel capture in that session.
+desired application shortcuts using your preferred keyboard, mouse or automation
+software; no specific hardware or key assignment is required. Start **only** the
+intended Pi process with `--voice-control on`. The flag explicitly selects this
+session and bootstraps remote permission; a saved `remoteControlEnabled: false`
+still overrides it. Saved permission ON without the flag starts no receiver in
+other processes. Launchers start/stop or cancel capture in the selected session,
+not whichever window is focused. No persona or coordination extension is needed.
+Only one receiver can own the per-user endpoint; confirm the old receiver has
+closed before selecting a different session.
 The default host is `.cache/voice-control-native/voice-control-host.exe`,
 configurable with `PI_VOICE_CONTROL_HOST` if needed. Do not expose this control on
 the network.
@@ -404,17 +411,18 @@ configuration, secrets or personal evidence. A Pi extension nevertheless execute
 code with the user's permissions; venvs/directories are not OS sandboxes.
 Transcribed text sent to Pi follows the provider configured by the Pi user.
 
-Auto-send and Orchestrator remote control are initially off. For a first session
-without reading, use `--voice-tts off`, subject to saved preferences taking
-precedence; do not press F6 or execute `/voice` unless you intend to authorize the
-microphone. `--voice-auto-send on` is a separate opt-in; the default is a draft
-for review. With the Orchestrator reader disabled, TTS covers final responses
-associated with the voice flow and recognized Exocom updates, not raw peer messages.
-The separate opt-in
-[`--voice-orchestrator-reader on`](voice-reader.md) mode instead reads all final
-assistant messages admitted by the Orchestrator owner, including typed/steering/peer
-wake, with an ordered queue and resumption after G16. Thinking, tool and raw peer
-content remain excluded; it does not change capture or send guards.
+Auto-send, remote control and the final-response reader are initially off. For a
+first session without reading, use `--voice-tts off`, subject to saved preferences
+taking precedence; do not press F6 or execute `/voice` unless you intend to
+authorize the microphone. `--voice-auto-send on` is a separate opt-in; the default
+is a draft for review. With the reader disabled, TTS covers eligible final replies
+attributed to the voice flow, not arbitrary typed replies or extension messages.
+The separate opt-in [`--voice-reader on`](voice-reader.md) mode reads eligible
+assistant finals in the current session/branch, including typed and steering
+replies, with an ordered queue and resumption after capture. Thinking, tool and
+custom-message content remain excluded; capture and send guards do not change.
+Old persona-scoped flags/settings do not enable these generic modes; follow the
+[explicit upgrade path](voice-settings.md#upgrading-legacy-optional-modes).
 
 The reference Kokoro adapter uses the [pronunciation lexicon](../resources/pronunciation/README.md),
 whose entries are technical candidates, not listening approval. The adapter rereads

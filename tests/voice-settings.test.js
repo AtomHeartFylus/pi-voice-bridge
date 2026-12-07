@@ -64,3 +64,108 @@ test('absolute paths and environment copy', async t => {
   const settings = resolveVoiceSettings({ stored: store.read(), env: {} }); const result = buildVoiceRuntimeEnv(settings, base);
   assert.deepEqual(base, before); assert.notEqual(result, base); assert.equal(result.PI_VOICE_STT_RUNTIME, p); assert.equal(result.PI_VOICE_STT_MODELS, p); assert.equal(result.OTHER, 'keep');
 });
+
+// Generic modes: finalReaderEnabled/remoteControlEnabled are the only effective mode keys.
+// Version-1 readerEnabled/orchestratorEnabled stay storable but INERT (never effective, never translated).
+const LEGACY = ['readerEnabled', 'orchestratorEnabled'], MODES = ['finalReaderEnabled', 'remoteControlEnabled'];
+test('generic mode defaults are OFF and legacy keys are not effective defaults', async () => {
+  const { VOICE_DEFAULTS, resolveVoiceSettings } = await api;
+  assert.equal(VOICE_DEFAULTS.finalReaderEnabled, false); assert.equal(VOICE_DEFAULTS.remoteControlEnabled, false);
+  for (const key of LEGACY) assert.ok(!Object.hasOwn(VOICE_DEFAULTS, key), key);
+  const effective = resolveVoiceSettings({ env: {} });
+  for (const key of LEGACY) assert.ok(!Object.hasOwn(effective, key), key);
+  assert.deepEqual([effective.finalReaderEnabled, effective.remoteControlEnabled], [false, false]);
+});
+test('stored legacy true is accepted but inert; unrelated preferences are preserved', async t => {
+  const { createVoiceSettingsStore, resolveVoiceSettings } = await api; const file = fixture(t), store = createVoiceSettingsStore({ file });
+  const values = { readerEnabled: true, orchestratorEnabled: true, autoSend: true, busySteering: true, maxSeconds: 7, ttsEnabled: true };
+  fs.writeFileSync(file, JSON.stringify({ version: 1, values }));
+  assert.deepEqual(store.read(), values);
+  const effective = resolveVoiceSettings({ stored: store.read(), env: {} });
+  for (const key of LEGACY) assert.ok(!Object.hasOwn(effective, key), `${key} must not be effective`);
+  assert.deepEqual([effective.finalReaderEnabled, effective.remoteControlEnabled], [false, false]);
+  assert.deepEqual([effective.autoSend, effective.busySteering, effective.maxSeconds, effective.ttsEnabled], [true, true, 7, true]);
+  const bootstrap = resolveVoiceSettings({ legacy: { readerEnabled: true, orchestratorEnabled: true, autoSend: true }, env: {} });
+  for (const key of LEGACY) assert.ok(!Object.hasOwn(bootstrap, key), key);
+  assert.deepEqual([bootstrap.finalReaderEnabled, bootstrap.remoteControlEnabled, bootstrap.autoSend], [false, false, true]);
+});
+test('legacy values are never copied or translated into the new keys, including on update', async t => {
+  const { createVoiceSettingsStore, resolveVoiceSettings } = await api; const file = fixture(t), store = createVoiceSettingsStore({ file });
+  store.update({ readerEnabled: true, orchestratorEnabled: true });
+  store.update({ autoSend: true });
+  assert.deepEqual(store.read(), { readerEnabled: true, orchestratorEnabled: true, autoSend: true });
+  assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), { version: 1, values: { readerEnabled: true, orchestratorEnabled: true, autoSend: true } });
+  store.update({ finalReaderEnabled: false });
+  assert.deepEqual(store.read(), { readerEnabled: true, orchestratorEnabled: true, autoSend: true, finalReaderEnabled: false });
+  store.update({ readerEnabled: null });
+  assert.deepEqual(store.read(), { orchestratorEnabled: true, autoSend: true, finalReaderEnabled: false });
+  assert.equal(resolveVoiceSettings({ stored: store.read(), env: {} }).remoteControlEnabled, false);
+});
+test('new generic modes are ordinary validated booleans with stored > bootstrap > default', async t => {
+  const { createVoiceSettingsStore, resolveVoiceSettings, buildVoiceRuntimeEnv } = await api; const file = fixture(t), store = createVoiceSettingsStore({ file });
+  for (const key of MODES) {
+    assert.equal(resolveVoiceSettings({ env: {} })[key], false);
+    assert.equal(resolveVoiceSettings({ legacy: { [key]: true }, env: {} })[key], true, 'bootstrap beats default');
+    assert.equal(resolveVoiceSettings({ stored: { [key]: false }, legacy: { [key]: true }, env: {} })[key], false, 'saved OFF beats bootstrap ON');
+    assert.equal(resolveVoiceSettings({ stored: { [key]: true }, legacy: { [key]: false }, env: {} })[key], true, 'saved ON beats bootstrap OFF');
+    for (const bad of ['true', 1, 0, null, {}, []]) {
+      assert.throws(() => resolveVoiceSettings({ stored: { [key]: bad }, env: {} }), undefined, `stored ${key}=${JSON.stringify(bad)}`);
+      assert.throws(() => resolveVoiceSettings({ legacy: { [key]: bad }, env: {} }), undefined, `bootstrap ${key}=${JSON.stringify(bad)}`);
+      if (bad !== null) assert.throws(() => store.update({ [key]: bad }), undefined, `update ${key}=${JSON.stringify(bad)}`);
+    }
+    assert.deepEqual(store.read(), {}, 'rejected values must not be written');
+    store.update({ [key]: true }); assert.equal(store.read()[key], true);
+    store.update({ [key]: null }); assert.ok(!Object.hasOwn(store.read(), key), 'explicit null removes');
+  }
+  const env = buildVoiceRuntimeEnv(resolveVoiceSettings({ stored: { readerEnabled: true, finalReaderEnabled: true }, env: {} }), { OTHER: 'keep' });
+  assert.equal(env.OTHER, 'keep');
+});
+test('legacy keys keep type validation; look-alike and unrelated keys remain errors; nothing is written', async t => {
+  const { createVoiceSettingsStore, resolveVoiceSettings } = await api; const file = fixture(t), store = createVoiceSettingsStore({ file });
+  store.update({ autoSend: true }); const before = fs.readFileSync(file);
+  for (const key of LEGACY) for (const bad of ['true', 1, null, [], {}]) {
+    if (bad !== null) assert.throws(() => store.update({ [key]: bad }), undefined, `update ${key}`);
+    assert.throws(() => resolveVoiceSettings({ stored: { [key]: bad }, env: {} }), undefined, `stored ${key}`);
+    assert.throws(() => resolveVoiceSettings({ legacy: { [key]: bad }, env: {} }), undefined, `bootstrap ${key}`);
+    const contents = JSON.stringify({ version: 1, values: { [key]: bad } });
+    fs.writeFileSync(file, contents);
+    assert.throws(() => store.read(), { code: 'VOICE_SETTINGS_SCHEMA' }); assert.throws(() => store.update({ autoSend: true }), { code: 'VOICE_SETTINGS_SCHEMA' });
+    assert.equal(fs.readFileSync(file, 'utf8'), contents);
+    fs.writeFileSync(file, before);
+  }
+  for (const key of ['orchestratorReader', 'voiceReader', 'finalReader', 'remoteControl', 'readerenabled', 'controlEnabled', 'voice-control', 'voice-reader']) {
+    assert.throws(() => store.update({ [key]: true }), /unknown setting/, key);
+    assert.throws(() => store.update({ [key]: null }), /unknown setting/, `${key} null`);
+    assert.throws(() => resolveVoiceSettings({ stored: { [key]: true }, env: {} }), /unknown setting/);
+    assert.throws(() => resolveVoiceSettings({ legacy: { [key]: true }, env: {} }), /unknown setting/);
+    const contents = JSON.stringify({ version: 1, values: { [key]: true } }); fs.writeFileSync(file, contents);
+    assert.throws(() => store.read(), { code: 'VOICE_SETTINGS_SCHEMA' }); assert.equal(fs.readFileSync(file, 'utf8'), contents);
+    fs.writeFileSync(file, before);
+  }
+  assert.deepEqual(fs.readFileSync(file), before); assert.deepEqual(fs.readdirSync(path.dirname(file)), ['settings.json']);
+});
+test('reading and resolving legacy files never rewrites, migrates or creates sidecar files', async t => {
+  const { createVoiceSettingsStore, resolveVoiceSettings } = await api; const file = fixture(t), store = createVoiceSettingsStore({ file });
+  const original = Buffer.from('{"version":1,"values":{"readerEnabled":true,"orchestratorEnabled":true,"autoSend":true}}'); // intentionally unformatted
+  fs.writeFileSync(file, original); const stat = fs.statSync(file);
+  for (let i = 0; i < 2; i++) { resolveVoiceSettings({ stored: store.read(), env: {} }); }
+  assert.deepEqual(fs.readFileSync(file), original); assert.equal(fs.statSync(file).mtimeMs, stat.mtimeMs);
+  assert.deepEqual(fs.readdirSync(path.dirname(file)), ['settings.json']);
+});
+test('independent writers merge generic and legacy keys; stale expectations never overwrite', async t => {
+  const { createVoiceSettingsStore } = await api; const file = fixture(t), a = createVoiceSettingsStore({ file }), b = createVoiceSettingsStore({ file });
+  a.update({ readerEnabled: true, autoSend: true });
+  const preview = a.read();
+  b.update({ finalReaderEnabled: true });
+  a.update({ remoteControlEnabled: false });
+  assert.deepEqual(b.read(), { readerEnabled: true, autoSend: true, finalReaderEnabled: true, remoteControlEnabled: false });
+  const before = fs.readFileSync(file);
+  assert.throws(() => a.update({ finalReaderEnabled: false }, { expected: preview }), /Settings changed since preview/);
+  b.update({ readerEnabled: false });
+  assert.throws(() => a.update({ readerEnabled: null }, { expected: preview }), /Settings changed since preview/);
+  assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).values.readerEnabled, false);
+  assert.notDeepEqual(fs.readFileSync(file), before);
+  a.update({ finalReaderEnabled: null, readerEnabled: null }, { expected: { finalReaderEnabled: true, readerEnabled: false } });
+  assert.deepEqual(b.read(), { autoSend: true, remoteControlEnabled: false });
+  assert.deepEqual(fs.readdirSync(path.dirname(file)), ['settings.json']);
+});
