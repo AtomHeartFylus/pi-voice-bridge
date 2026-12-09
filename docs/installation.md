@@ -73,10 +73,10 @@ The npm registry route and the pinned Git source route are:
 
 ```bash
 pi install npm:pi-voice-bridge
-pi install git:github.com/AtomHeartFylus/pi-voice-bridge@v0.1.3
+pi install git:github.com/AtomHeartFylus/pi-voice-bridge@v0.1.4
 ```
 
-For version 0.1.3, Git tag `v0.1.3` and npm must use identical bytes for the
+For version 0.1.4, Git tag `v0.1.4` and npm must use identical bytes for the
 54 packaged files. A Git checkout also includes repository-only development files.
 Pre-release qualification is scoped to offline archive installation and the real Pi
 loader; Git source CLI qualification is scoped to a local mirror, not GitHub transport.

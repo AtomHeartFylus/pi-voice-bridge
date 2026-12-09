@@ -36,7 +36,7 @@ pi
 Alternatively, use the pinned Git source **instead of** the npm package:
 
 ```powershell
-pi install git:github.com/AtomHeartFylus/pi-voice-bridge@v0.1.3
+pi install git:github.com/AtomHeartFylus/pi-voice-bridge@v0.1.4
 pi
 ```
 

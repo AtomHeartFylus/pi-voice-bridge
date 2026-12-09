@@ -32,7 +32,7 @@ their native exit codes, skips and limitations; no non-audio check establishes
 physical audio or provider acceptance. Follow the [backend contracts](docs/backends.md)
 and preserve opt-in behavior and conversation text.
 
-The optional [explicit STT smoke](https://github.com/AtomHeartFylus/pi-voice-bridge/blob/v0.1.3/scripts/README.md#explicit-stt-smoke) accepts
+The optional [explicit STT smoke](https://github.com/AtomHeartFylus/pi-voice-bridge/blob/v0.1.4/scripts/README.md#explicit-stt-smoke) accepts
 your own audio, expected text, language and reviewed converter/runtime/model
 paths. `--help` is effect-free; an actual smoke runs inference and is outside the
 routine non-audio gate. Do not rely on private audio fixtures or local evidence

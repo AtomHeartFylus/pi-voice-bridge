@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.4
+
+- Accept LF and Windows CRLF speech-protocol frame terminators, including split
+  terminators, without relaxing batch payload grammar, output bounds, ordered
+  playback acknowledgements or ownership until child closure.
+- Add framing regressions for valid, malformed, truncated and cancelled batches.
+- Extend the reference Italian Kokoro lexicon from 16 to 28 technical terms, with
+  case-insensitive matching, word-boundary regressions and unchanged display text.
+  New pronunciations remain candidates, not listening-approved entries.
+
 ## 0.1.3
 
 - Make the optional final-response reader and Windows remote control usable in

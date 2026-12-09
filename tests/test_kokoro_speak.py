@@ -46,11 +46,18 @@ class SpeakTests(unittest.TestCase):
             'installation': 'installation', 'steering': 'steering',
             'voice': 'voice', 'repository': 'repository',
             'lock file': 'lock file', 'lockfile': 'lock file', 'manifest': 'manifest',
+            'fixture': 'fixture', 'node': 'Node', 'stdout': 'standard out',
+            'parser': 'parser', 'suite': 'suite', 'backend': 'backend', 'python': 'Python',
+            'acknowledgement': 'acknowledgement', 'loader': 'loader',
+            'voicebridge': 'Voice Bridge', 'agents': 'agents', 'vault': 'vault',
         }
         self.assertEqual(set(data['entries']), set(spoken_forms))
         for term, entry in data['entries'].items():
             with self.subTest(term=term):
                 self.assertEqual(set(entry), {'phonemes', 'status', 'provenance'})
+                if term in {'fixture', 'node', 'stdout', 'parser', 'suite', 'backend', 'python',
+                            'acknowledgement', 'loader', 'voicebridge', 'agents', 'vault'}:
+                    self.assertEqual(entry['status'], 'candidate')
                 provenance = entry['provenance']
                 self.assertIsInstance(provenance, dict)
                 self.assertEqual({key: provenance[key] for key in ('kind', 'text', 'language')},
@@ -62,8 +69,8 @@ class SpeakTests(unittest.TestCase):
 
     def test_shipped_lexicon_is_used_case_insensitively_without_mutating_text(self):
         lex = self.m.load_lexicon()
-        self.assertEqual(set(lex), {'file', 'json', '\\', 'packaging', 'setup', 'cache', 'github', 'roadmap', 'bug', 'installation', 'steering', 'voice', 'repository', 'lock file', 'lockfile', 'manifest'})
-        text = 'FILE JSON \\ PACKAGING Setup CACHE GitHub ROADMAP Bug Installation STEERING VOICE Repository LOCK FILE Lockfile Manifest pi-voice-bridge'
+        self.assertEqual(set(lex), {'file', 'json', '\\', 'packaging', 'setup', 'cache', 'github', 'roadmap', 'bug', 'installation', 'steering', 'voice', 'repository', 'lock file', 'lockfile', 'manifest', 'fixture', 'node', 'stdout', 'parser', 'suite', 'backend', 'python', 'acknowledgement', 'loader', 'voicebridge', 'agents', 'vault'})
+        text = 'FILE JSON \\ PACKAGING Setup CACHE GitHub ROADMAP Bug Installation STEERING VOICE Repository LOCK FILE Lockfile Manifest FiXtUrE Node STDOUT Parser SUITE Backend Python Acknowledgement LOADER VoiceBridge AGENTS.md VaUlT pi-voice-bridge'
         original = text
         class Tokenizer:
             vocab = set(''.join(lex.values()) + ' ')
@@ -116,13 +123,13 @@ class SpeakTests(unittest.TestCase):
         spec.loader.exec_module(helper)
         vocab = set('Z ' + ''.join(lex.values()))
         native = lambda value: ' ' if value.isspace() else 'Z'
-        text = 'VOICE, repository; lock file, LOCKFILE e manifest in pi-voice-bridge.'
+        text = 'VOICE, repository; lock file, LOCKFILE e manifest; FiXtUrE Node STDOUT Parser SUITE Backend Python Acknowledgement LOADER VoiceBridge AGENTS.md VaUlT in pi-voice-bridge.'
         original = text
         _, parts = helper.prepare(text, native, vocab, lex)
         self.assertEqual(text, original)
         self.assertEqual(''.join(part['raw'] for part in parts), original)
         selected = [part for part in parts if part['kind'] == 'override']
-        self.assertEqual([part['raw'] for part in selected], ['VOICE', 'repository', 'lock file', 'LOCKFILE', 'manifest', 'voice'])
+        self.assertEqual([part['raw'] for part in selected], ['VOICE', 'repository', 'lock file', 'LOCKFILE', 'manifest', 'FiXtUrE', 'Node', 'STDOUT', 'Parser', 'SUITE', 'Backend', 'Python', 'Acknowledgement', 'LOADER', 'VoiceBridge', 'AGENTS', 'VaUlT', 'voice'])
         for part in selected:
             self.assertEqual(text[part['start']:part['end']], part['raw'])
             self.assertEqual(part['phonemes'], lex[part['raw'].lower()])
@@ -130,6 +137,21 @@ class SpeakTests(unittest.TestCase):
         _, untouched = helper.prepare(negative, native, vocab, lex)
         self.assertFalse(any(part['kind'] == 'override' for part in untouched))
         self.assertEqual(''.join(part['raw'] for part in untouched), negative)
+
+    def test_new_english_terms_do_not_match_inside_words(self):
+        lex = self.m.load_lexicon()
+        spec = importlib.util.spec_from_file_location('pronunciation_boundaries', PATH.with_name('kokoro_pronunciation.py'))
+        helper = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(helper)
+        vocab = set('Z ' + ''.join(lex.values()))
+        native = lambda value: ' ' if value.isspace() else 'Z'
+        for term in ('fixture', 'node', 'stdout', 'parser', 'suite', 'backend', 'python',
+                     'acknowledgement', 'loader', 'voicebridge', 'agents', 'vault'):
+            with self.subTest(term=term):
+                text = f'x{term} {term}x _{term} {term}_ é{term} {term}é'
+                _, parts = helper.prepare(text, native, vocab, lex)
+                self.assertEqual(''.join(part['raw'] for part in parts), text)
+                self.assertFalse(any(part['kind'] == 'override' for part in parts))
 
     def test_valid_and_wav(self):
         text = 'file JSON \\ e\r\nparole'

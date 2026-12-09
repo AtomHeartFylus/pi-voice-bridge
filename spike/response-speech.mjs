@@ -82,7 +82,9 @@ function startRequest(request, deps) {
     buffer += data;
     let newline;
     while ((newline = buffer.indexOf('\n')) !== -1) {
-      const line = buffer.slice(0, newline); buffer = buffer.slice(newline + 1);
+      // Strip only the optional CR in a CRLF terminator, never payload whitespace.
+      const end = newline > 0 && buffer[newline - 1] === '\r' ? newline - 1 : newline;
+      const line = buffer.slice(0, end); buffer = buffer.slice(newline + 1);
       let message;
       try { message = JSON.parse(line); } catch { fail('protocol'); return; }
       if (batch) {

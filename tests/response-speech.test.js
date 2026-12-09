@@ -5,7 +5,7 @@ const path = require('node:path');
 
 async function fixture(t, options = {}) {
   const api = await import('../spike/response-speech.mjs');
-  const timers = [], children = [], states = [];
+  const timers = [], children = [], states = [], progress = [];
   const setTimer = (fn, ms) => { const timer = { fn, ms, cleared: false }; timers.push(timer); return timer; };
   const clearTimer = timer => { if (timer) timer.cleared = true; };
   const spawn = (exe, args, opts) => {
@@ -18,11 +18,12 @@ async function fixture(t, options = {}) {
     return child;
   };
   const start = text => api.startSpeech(text, { spawn, setTimer, clearTimer, onState: state => states.push(state), env: { SystemRoot: 'C:\\Windows', TEMP: 'C:\\temp', PYTHONPATH: 'bad', NODE_OPTIONS: '--inspect', OPENAI_API_KEY: 'not-forwarded' } });
+  const startSegments = segments => api.startSpeechSegments(segments, { spawn, setTimer, clearTimer, env: {}, onState: state => states.push(state), onProgress: n => progress.push(n) });
   const message = (child, type) => child.stdout.emit('data', `${JSON.stringify({ type })}\n`);
   const close = (child, code = 0, signal = null) => child.emit('close', code, signal);
   const complete = child => { for (const type of ['synthesizing', 'speaking', 'done']) message(child, type); close(child); };
   t.after(() => { for (const { child } of children) close(child, null, 'SIGTERM'); });
-  return { api, timers, children, states, start, message, close, complete };
+  return { api, timers, children, states, progress, start, startSegments, message, close, complete };
 }
 
 test('local Python receives response through stdin, isolated flags and minimal environment', async t => {
@@ -105,6 +106,107 @@ test('fragmented and coalesced ASCII status lines are decoded without reading te
   child.stdout.emit('data', 'sizing"}\n{"type":"speaking"}\n{"type":"done"}\n');
   f.close(child);
   assert.equal((await job.closed).ok, true);
+});
+
+test('batch accepts LF, CRLF and mixed terminators across every chunk boundary', async t => {
+  const f = await fixture(t);
+  const frames = ['{"type":"synthesizing"}', '{"type":"speaking","index":0}', '{"type":"segment-done","index":0}',
+    '{"type":"speaking","index":1}', '{"type":"segment-done","index":1}', '{"type":"done"}'];
+  for (const endings of [['\n'], ['\r\n'], ['\n', '\r\n']]) {
+    const wire = frames.map((frame, i) => frame + endings[i % endings.length]).join('');
+    for (let split = 0; split <= wire.length; split++) {
+      f.progress.length = 0; f.states.length = 0;
+      const job = f.startSegments(['one', 'two']), child = f.children.at(-1).child;
+      child.stdout.emit('data', wire.slice(0, split));
+      child.stdout.emit('data', wire.slice(split));
+      assert.deepEqual(f.progress, [1, 2], `endings=${JSON.stringify(endings)}, split=${split}`);
+      assert.deepEqual(f.states, ['synthesizing', 'speaking', 'synthesizing', 'speaking', 'synthesizing']);
+      assert.equal(child.kills, undefined);
+      assert.equal(f.api.speechBusy(), true, 'done is not actual child closure');
+      f.close(child);
+      assert.deepEqual(await job.closed, { ok: true, reason: 'completed', completedSegments: 2 });
+      assert.equal(f.api.speechBusy(), false);
+    }
+  }
+  assert.ok(f.timers.every(timer => timer.cleared));
+});
+
+test('single-text LF and CRLF remain compatible across every chunk boundary', async t => {
+  const f = await fixture(t);
+  for (const ending of ['\n', '\r\n']) {
+    const wire = ['{"type":"synthesizing"}', '{"type":"speaking"}', '{"type":"done"}'].join(ending) + ending;
+    for (let split = 0; split <= wire.length; split++) {
+      const job = f.start('one'), child = f.children.at(-1).child;
+      child.stdout.emit('data', wire.slice(0, split)); child.stdout.emit('data', wire.slice(split));
+      f.close(child); assert.deepEqual(await job.closed, { ok: true, reason: 'completed' });
+    }
+  }
+});
+
+test('fragmented CRLF only acknowledges complete segment-done frames', async t => {
+  const f = await fixture(t), job = f.startSegments(['one']), child = f.children.at(-1).child;
+  child.stdout.emit('data', '{"type":"synthesizing"}\r\n{"type":"speaking","index":0}\r\n{"type":"segment-done","index":0}\r');
+  assert.deepEqual(f.progress, [], 'synthesis, speaking and unterminated CR are not completed playback');
+  child.stdout.emit('data', '\n{"type":"done"}\r');
+  assert.deepEqual(f.progress, [1]); assert.equal(f.api.speechBusy(), true);
+  child.stdout.emit('data', '\n');
+  assert.equal(f.api.speechBusy(), true);
+  f.close(child); assert.deepEqual(await job.closed, { ok: true, reason: 'completed', completedSegments: 1 });
+});
+
+test('CRLF framing preserves exact batch payload grammar and rejects malformed CR', async t => {
+  const f = await fixture(t);
+  const badInitial = [
+    ' {"type":"synthesizing"}', '{"type":"synthesizing"} ', '{"type": "synthesizing"}',
+    '\t{"type":"synthesizing"}', '{"type":"synthesizing"}\t',
+    '{"type":"synthesizing","type":"synthesizing"}', '{"type":"synthesizing","extra":0}',
+    '{"type":"syn\\u0074hesizing"}', '\r{"type":"synthesizing"}',
+    '{"type":\r"synthesizing"}', '{"type":"syn\rthesizing"}', '{"type":"synthesizing"}\r', '',
+  ];
+  const badSpeaking = [
+    '{"type":"speaking","index":0,"extra":1}', '{"type":"speaking","index":0,"index":0}',
+    '{"type":"speaking", "index":0}', '{"index":0,"type":"speaking"}', '{"type":"speaking","index":1}',
+    '{"type":"segment-done","index":0}', '{"type":"done"}',
+  ];
+  for (const [prefix, bad] of [...badInitial.map(bad => ['', bad]), ...badSpeaking.map(bad => ['{"type":"synthesizing"}\r\n', bad])]) {
+    const job = f.startSegments(['one']), child = f.children.at(-1).child;
+    child.stdout.emit('data', prefix + bad + '\r\n');
+    assert.equal(child.kills, 1, JSON.stringify(bad));
+    assert.equal(f.api.speechBusy(), true, 'protocol failure cannot release ownership before close');
+    assert.throws(() => f.start('no overlap'), /busy/);
+    f.close(child, null, 'SIGTERM');
+    assert.deepEqual(await job.closed, { ok: false, reason: 'protocol', completedSegments: 0 });
+    assert.deepEqual(f.progress, []);
+  }
+});
+
+test('bare CR or missing LF cannot finish a batch, and raw output remains bounded', async t => {
+  const f = await fixture(t);
+  for (const wire of ['{"type":"synthesizing"}\r', '{"type":"synthesizing"}\r{"type":"speaking","index":0}\r',
+    '{"type":"synthesizing"}\r\n{"type":"speaking","index":0}\r\n{"type":"segment-done","index":0}\r\n{"type":"done"}\r']) {
+    const job = f.startSegments(['one']), child = f.children.at(-1).child;
+    child.stdout.emit('data', wire); f.close(child);
+    assert.equal((await job.closed).ok, false);
+    assert.equal(f.api.speechBusy(), false);
+  }
+  const job = f.startSegments(['one']), child = f.children.at(-1).child;
+  child.stdout.emit('data', 'x'.repeat(2047) + '\r'); assert.equal(child.kills, undefined);
+  child.stdout.emit('data', '\n'); assert.equal(child.kills, 1);
+  assert.equal(f.api.speechBusy(), true); f.close(child);
+  assert.deepEqual(await job.closed, { ok: false, reason: 'protocol', completedSegments: 0 });
+});
+
+test('cancelled CRLF batches retain late acknowledgements and ownership until close', async t => {
+  const f = await fixture(t), job = f.startSegments(['one', 'two']), child = f.children.at(-1).child;
+  child.stdout.emit('data', '{"type":"synthesizing"}\r\n{"type":"speaking","index":0}\r\n');
+  const stopped = job.stop(); assert.equal(child.kills, 1);
+  child.stdout.emit('data', '{"type":"segment-done","index":0}\r'); assert.deepEqual(f.progress, []);
+  child.stdout.emit('data', '\n{"type":"speaking","index":1}\r\n{"type":"segment-done","index":1}\r\n{"type":"done"}\r\n');
+  assert.deepEqual(f.progress, [1, 2]); assert.equal(f.api.speechBusy(), true);
+  assert.throws(() => f.start('no overlap'), /busy/);
+  f.close(child, null, 'SIGTERM'); assert.equal(await stopped, true);
+  assert.deepEqual(await job.closed, { ok: false, reason: 'cancelled', completedSegments: 2 });
+  assert.ok(f.timers.every(timer => timer.cleared));
 });
 
 test('stop retains exclusive ownership until actual close; no queue or retry', async t => {

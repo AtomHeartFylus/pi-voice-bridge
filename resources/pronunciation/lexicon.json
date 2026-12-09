@@ -149,6 +149,114 @@
         "text": "manifest",
         "language": "en-us"
       }
+    },
+    "fixture": {
+      "phonemes": "fˈɪkstʃɚ",
+      "status": "candidate",
+      "provenance": {
+        "kind": "say",
+        "text": "fixture",
+        "language": "en-us"
+      }
+    },
+    "node": {
+      "phonemes": "nˈoʊd",
+      "status": "candidate",
+      "provenance": {
+        "kind": "say",
+        "text": "Node",
+        "language": "en-us"
+      }
+    },
+    "stdout": {
+      "phonemes": "stˈændɚd ˈaʊt",
+      "status": "candidate",
+      "provenance": {
+        "kind": "say",
+        "text": "standard out",
+        "language": "en-us"
+      }
+    },
+    "parser": {
+      "phonemes": "pˈɑːɹsɚ",
+      "status": "candidate",
+      "provenance": {
+        "kind": "say",
+        "text": "parser",
+        "language": "en-us"
+      }
+    },
+    "suite": {
+      "phonemes": "swˈiːt",
+      "status": "candidate",
+      "provenance": {
+        "kind": "say",
+        "text": "suite",
+        "language": "en-us"
+      }
+    },
+    "backend": {
+      "phonemes": "bækˈɛnd",
+      "status": "candidate",
+      "provenance": {
+        "kind": "say",
+        "text": "backend",
+        "language": "en-us"
+      }
+    },
+    "python": {
+      "phonemes": "pˈaɪθən",
+      "status": "candidate",
+      "provenance": {
+        "kind": "say",
+        "text": "Python",
+        "language": "en-us"
+      }
+    },
+    "acknowledgement": {
+      "phonemes": "ɐknˈɑːlɪdʒmənt",
+      "status": "candidate",
+      "provenance": {
+        "kind": "say",
+        "text": "acknowledgement",
+        "language": "en-us"
+      }
+    },
+    "loader": {
+      "phonemes": "lˈoʊdɚ",
+      "status": "candidate",
+      "provenance": {
+        "kind": "say",
+        "text": "loader",
+        "language": "en-us"
+      }
+    },
+    "voicebridge": {
+      "phonemes": "vˈɔɪs bɹˈɪdʒ",
+      "status": "candidate",
+      "provenance": {
+        "kind": "say",
+        "text": "Voice Bridge",
+        "language": "en-us"
+      }
+    },
+    "agents": {
+      "phonemes": "ˈeɪdʒənts",
+      "status": "candidate",
+      "provenance": {
+        "kind": "say",
+        "text": "agents",
+        "language": "en-us"
+      }
+    },
+    "vault": {
+      "phonemes": "vˈɔlt",
+      "status": "candidate",
+      "provenance": {
+        "kind": "say",
+        "text": "vault",
+        "language": "en-us"
+      }
     }
   }
 }
