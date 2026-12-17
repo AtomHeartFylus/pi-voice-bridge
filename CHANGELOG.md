@@ -1,17 +1,7 @@
 # Changelog
 
-## Unreleased
+## 0.1.5 — 2026-12-17
 
-- Qualify Pi 1.10.0 as the non-audio test baseline: the Windows gate admits it,
-  and both real Pi API probes and the complete gate pass on it. Admitted host
-  versions now live in one list in `scripts/verify-windows.mjs`.
-- Fix the optional reader stalling on a final that contains control characters
-  (for example raw terminal colour codes, vertical tab or form feed) or
-  ill-formed Unicode. Such a final is now checked as a whole when it arrives and
-  skipped with a notice that does not echo it. It never evicts another queued
-  reply or waits for attribution; later finals play and the conversation text is
-  unchanged. Previously `/voice resume` retried the same final and every later
-  final stayed queued.
 - Reorganize `/voice-settings` by task: Voice input, Spoken replies, Optional
   workflows, Advanced backends and About. Each setting shows what it does, its
   value in use, its saved preference and any unsaved change; **Review and save**
@@ -24,14 +14,24 @@
   in the current dialog (settings or setup wizard) apply to the next capture.
   Concurrent edits to those fields made elsewhere are still merged into the file
   but stay inactive until a preference reload or a new Pi process.
-- When the voice runtime is not active, settings say so and describe changes as
-  reload/restart-only.
 - When a change to automatic sending would make the next capture be sent
   automatically, Review says so, including **Use startup value** while another
   part of the draft configuration is still invalid. If that startup value cannot
   be determined, Review warns that the capture may be submitted without review.
+- When the voice runtime is not active, settings say so and describe changes as
+  reload/restart-only.
+- Fix the optional reader stalling on a final that contains control characters
+  (for example raw terminal colour codes, vertical tab or form feed) or
+  ill-formed Unicode. Such a final is now checked as a whole when it arrives and
+  skipped with a notice that does not echo it. It never evicts another queued
+  reply or waits for attribution; later finals play and the conversation text is
+  unchanged. Previously `/voice resume` retried the same final and every later
+  final stayed queued.
 - Add `pipeline` to the reference Italian Kokoro lexicon (29 entries). Like the
   other entries it is a candidate, not a listening-approved pronunciation.
+- Qualify Pi 1.10.0 as the non-audio test baseline: the Windows gate admits it,
+  and both real Pi API probes and the complete gate pass on it. Admitted host
+  versions now live in one list in `scripts/verify-windows.mjs`.
 
 ## 0.1.4
 

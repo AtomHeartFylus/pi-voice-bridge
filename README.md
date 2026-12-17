@@ -22,7 +22,7 @@
 
 ## Quick start
 
-You need **Pi**, **Node 24 or newer**, and **Windows x64** for capture and native controls. VoiceBridge runs in Pi's **interactive terminal**, not print, JSON or RPC mode. Speech backends have their own [prerequisites](docs/installation.md#scope-and-prerequisites); Python is needed only by backends that use it, such as the reference Kokoro setup. The current source is tested without audio on **Pi 1.10.0** with Node 24.18.0 on Windows x64; releases up to 0.1.4 were tested on Pi 1.7.0. Other Pi versions may work but are untested.
+You need **Pi**, **Node 24 or newer**, and **Windows x64** for capture and native controls. VoiceBridge runs in Pi's **interactive terminal**, not print, JSON or RPC mode. Speech backends have their own [prerequisites](docs/installation.md#scope-and-prerequisites); Python is needed only by backends that use it, such as the reference Kokoro setup. VoiceBridge 0.1.5 is tested without audio on **Pi 1.10.0** with Node 24.18.0 on Windows x64; releases up to 0.1.4 were tested on Pi 1.7.0. Other Pi versions may work but are untested.
 
 ### 1. Install
 
@@ -36,7 +36,7 @@ pi
 Alternatively, use the pinned Git source **instead of** the npm package:
 
 ```powershell
-pi install git:github.com/AtomHeartFylus/pi-voice-bridge@v0.1.4
+pi install git:github.com/AtomHeartFylus/pi-voice-bridge@v0.1.5
 pi
 ```
 
