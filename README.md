@@ -22,7 +22,7 @@
 
 ## Quick start
 
-You need **Pi**, **Node 24 or newer**, and **Windows x64** for capture and native controls. VoiceBridge runs in Pi's **interactive terminal**, not print, JSON or RPC mode. Speech backends have their own [prerequisites](docs/installation.md#scope-and-prerequisites); Python is needed only by backends that use it, such as the reference Kokoro setup.
+You need **Pi**, **Node 24 or newer**, and **Windows x64** for capture and native controls. VoiceBridge runs in Pi's **interactive terminal**, not print, JSON or RPC mode. Speech backends have their own [prerequisites](docs/installation.md#scope-and-prerequisites); Python is needed only by backends that use it, such as the reference Kokoro setup. The current non-audio test baseline is **Pi 1.10.0** with Node 24.18.0 on Windows x64; other Pi versions may work but are untested.
 
 ### 1. Install
 

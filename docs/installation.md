@@ -11,7 +11,7 @@ for the Windows capture path regardless of the STT engine.
 
 The STT/Kokoro sections below describe **the reference configuration**, not a
 universal requirement. Current non-audio development target matrix: Windows x64,
-Node 24.18.0, npm 11.16.0, Pi 1.7.0 and Python 3.13.18 x64 (reference and
+Node 24.18.0, npm 11.16.0, Pi 1.10.0 and Python 3.13.18 x64 (reference and
 tests only; custom engines may not need Python). Linux/macOS/ARM are not qualified. Pi must
 already be installed: the package declares Pi as a host-provided peer and does not
 install a copy. A terminal with F6/F7 available and, for audio use, a microphone
@@ -214,18 +214,21 @@ prerequisite failure by disabling hashes.
 ## Reproducible Windows development gate
 
 The required local non-audio target matrix is **Windows x64, Node 24.18.0, npm
-11.16.0, Pi 1.7.0 and Python 3.13.18 x64**. This names the tools for qualification,
+11.16.0, Pi 1.10.0 and Python 3.13.18 x64**. This names the tools for qualification,
 not a completed result for arbitrary package bytes. Other combinations are not
 implicitly supported by Pi's `*` peer convention. These tests depend on Pi
 internal APIs; both real-host probes must pass when qualifying another version.
-The gate admits exactly Pi 1.6.0, 1.6.1 and 1.7.0; admission alone is not a
-host-specific candidate qualification. Pi 1.6.0 and 1.6.1 have not been reverified
-with the current dependency-layout harness. Earlier Pi 1.6.x receipts stay
+The gate admits exactly the Pi versions in `ADMITTED_PI_VERSIONS` in
+`scripts/verify-windows.mjs` (a source-checkout tool, not shipped in the npm package):
+currently 1.6.0, 1.6.1, 1.7.0 and 1.10.0. Admission alone is not a host-specific candidate qualification;
+add a version only after both real-host probes and the complete gate pass on it.
+Pi 1.7.0 was the target through VoiceBridge 0.1.4. Pi 1.6.0 and 1.6.1 have not been
+reverified with the current dependency-layout harness. Earlier Pi 1.6.x receipts stay
 historical; each identified archive needs its own receipts for the stated host.
 The host-free GitHub workflow does not replace this complete gate.
 
 Prepare trusted prerequisites separately: Node/npm from the official Node
-installation, the reviewed `@earendil-works/pi-coding-agent@1.7.0` package from
+installation, the reviewed `@earendil-works/pi-coding-agent@1.10.0` package from
 npm, and Python 3.13.18 x64 from python.org (or the previously reviewed reference
 venv with its test dependencies), and an existing trusted Git executable for the
 retained-candidate host test. Preserve installer/package integrity records.
@@ -240,7 +243,8 @@ $env:PI_VOICE_PI_ROOT = 'C:\\reviewed tools\\pi-package'
 $env:PI_VOICE_TEST_PYTHON = 'C:\\reviewed tools\\python313\\python.exe'
 $env:NPM_CLI_JS = 'C:\\Program Files\\nodejs\\node_modules\\npm\\bin\\npm-cli.js'
 $env:PI_VOICE_TEST_GIT = 'C:\\Program Files\\Git\\cmd\\git.exe'
-# For hoisted dependencies, explicitly select the containing reviewed tree:
+# For hoisted dependencies, explicitly select the containing reviewed tree.
+# Pi's managed installer uses this layout, e.g. <agent-dir>\install\releases\1.10.0:
 # $env:PI_VOICE_PI_INSTALL_ROOT = 'C:\\reviewed tools\\pi-installation'
 # $env:PI_VOICE_PI_ROOT = Join-Path $env:PI_VOICE_PI_INSTALL_ROOT 'node_modules\\@earendil-works\\pi-coding-agent'
 # Otherwise leave PI_VOICE_PI_INSTALL_ROOT unset for a self-contained package.

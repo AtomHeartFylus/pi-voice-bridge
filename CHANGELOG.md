@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Qualify Pi 1.10.0 as the non-audio test baseline: the Windows gate admits it,
+  and both real Pi API probes and the complete gate pass on it. Admitted host
+  versions now live in one list in `scripts/verify-windows.mjs`.
 - Fix the optional reader stalling on a final that contains control characters
   (for example raw terminal colour codes) or ill-formed Unicode. Such a final is
   now skipped whole with a notice that does not echo it; later finals play and
