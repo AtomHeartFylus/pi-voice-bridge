@@ -150,9 +150,16 @@ set the documented host root too; never infer the user's global npm installation
   out of source control and npm packages. Review evidence before sharing it.
 - Preserve unrelated untracked proposals/scripts. Record ownership before editing;
   do not clean, stash or stage them as part of a scoped implementation.
-- Consult the applicable Git workflow policy. Do not infer an integration target or
-  permission to commit, merge, push, tag, publish or change visibility from this file,
-  a plan, a passing test or a historical branch name.
+- Consult the applicable Git workflow policy. The integration target is `main`,
+  tracking `origin/main`; use one short-lived branch per change. Commit, push, PR,
+  merge, tag, publish and visibility changes each need explicit authorization; this
+  file, a plan, a board card, a passing test or a branch name grants none.
+- Planned work, decisions and status live in the maintainer's private GitHub Project
+  [Pi VoiceBridge · Roadmap and verification](https://github.com/users/AtomHeartFylus/projects/2),
+  linked to this repository. Cite card IDs (e.g. `RD1`) in handoffs. A card's
+  Approval field names a permission still to obtain, not one granted. Without access,
+  open an issue. [Verification follow-ups](docs/verification-followups.md) remains
+  the in-repo record of audit follow-ups.
 - Before distributing third-party engines, weights or voices, review
   [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). The bridge's MIT license and model
   hashes do not establish third-party license clearance or publisher authenticity.
