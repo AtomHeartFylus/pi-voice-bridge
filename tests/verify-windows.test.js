@@ -171,12 +171,31 @@ test('gate requires explicit absolute Git before creating evidence', t => {
 test('regression matrix runs both suites and fails fast on host failure', async t => {
   const { regressionChecks, runChecks } = await load(); const output = temp(t);
   const checks = regressionChecks({ npmCli: 'npm-cli', python: 'python', project: output });
-  assert.deepEqual(checks.map(c => c.name), ['npm-test', 'npm-test-host', 'python-tests', 'steering-api', 'config-api', 'npm-smoke']);
+  assert.deepEqual(checks.map(c => c.name), ['npm-test', 'npm-test-host', 'python-tests', 'steering-api', 'config-api', 'workflow-api', 'npm-smoke']);
   assert.deepEqual(checks[0].args, ['npm-cli', 'test']);
   assert.deepEqual(checks[1].args, ['npm-cli', 'run', 'test:host']);
   let calls = 0;
   const results = runChecks(checks, { cwd: output, env: {}, output, spawn(_command, _args, options) { assert.equal(options.shell, false); calls++; return { status: calls === 2 ? 19 : 0, signal: null }; } });
   assert.equal(calls, 2); assert.deepEqual(results.map(r => r.exitCode), [0, 19]);
+});
+
+test('workflow probe runs against the isolated project and its failure prevents package smoke', async t => {
+  const { regressionChecks, runChecks } = await load();
+  const output = temp(t), project = path.join(output, 'isolated project');
+  const checks = regressionChecks({ npmCli: 'npm-cli', python: 'python', project });
+  const probe = path.resolve(__dirname, '../tests/voice-workflow-pi-api.mjs');
+  const results = runChecks(checks, { cwd: output, env: {}, output, spawn(command, args, options) {
+    if (!args.includes(probe)) return { status: 0 };
+    assert.equal(command, process.execPath);
+    assert.deepEqual(args, [probe]);
+    assert.equal(options.cwd, project);
+    assert.equal(options.shell, false);
+    return { status: 23, stderr: 'workflow probe failed' };
+  } });
+  assert.equal(results.at(-1).name, 'workflow-api');
+  assert.equal(results.at(-1).exitCode, 23);
+  assert.equal(fs.readFileSync(path.join(output, 'workflow-api.log'), 'utf8'), 'workflow probe failed');
+  assert.equal(fs.existsSync(path.join(output, 'npm-smoke.log')), false);
 });
 
 test('native process exit code is retained without a formatter or shell', async t => {

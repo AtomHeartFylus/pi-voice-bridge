@@ -15,8 +15,9 @@ to discover what it does.
 | `smoke-voice-control.mjs` | Optional native transport qualification using a distinct probe endpoint and fake capture/Pi boundaries. Starts real native processes but no microphone or speech playback; requires the reviewed control host. Keep it separate from ordinary unit tests. |
 | `stt-runtime/package.json` | Reference Windows STT runtime dependency manifest, not the bridge's package manifest. Installing those dependencies is a separate approved setup operation. |
 
-The full gate runs both Node suites before Python, two Pi API probes and offline
-package/loader checks (six stages). The GitHub workflow is a smaller host-free
+The full gate runs both Node suites before Python, three Pi API probes
+(steering, configuration and voice workflow) and offline package/loader checks
+(seven stages). The GitHub workflow is a smaller host-free
 check, not this qualification matrix. See the
 [gate guide](../docs/installation.md#reproducible-windows-development-gate) for
 prerequisites and limits.

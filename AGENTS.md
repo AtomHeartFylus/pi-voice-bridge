@@ -117,7 +117,7 @@ First prepare the exact reviewed tool versions and absolute `PI_VOICE_PI_ROOT`,
 `PI_VOICE_TEST_PYTHON` and `NPM_CLI_JS` values documented in
 [installation.md](docs/installation.md#reproducible-windows-development-gate).
 Missing prerequisites are a blocker, not permission to download or repair them.
-The gate runs `npm test`, Python tests, both real Pi API probes and offline npm
+The gate runs both Node suites, Python tests, all real Pi API probes and offline npm
 pack/install/loader checks with isolated profiles. For focused host-dependent tests,
 set the documented host root too; never infer the user's global npm installation.
 
