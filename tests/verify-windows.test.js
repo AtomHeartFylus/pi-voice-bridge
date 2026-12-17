@@ -131,7 +131,12 @@ test('CLI admits only the exact reviewed host candidates before the Python prere
     ['@earendil-works/pi-coding-agent', '1.6.2', false],
     ['@earendil-works/pi-coding-agent', '1.7.0', true],
     ['@earendil-works/pi-coding-agent', '1.7.1', false],
+    ['@earendil-works/pi-coding-agent', '1.8.0', false],
+    ['@earendil-works/pi-coding-agent', '1.9.1', false],
+    ['@earendil-works/pi-coding-agent', '1.10.0', true],
+    ['@earendil-works/pi-coding-agent', '1.10.1', false],
     ['wrong-package', '1.6.1', false],
+    ['wrong-package', '1.10.0', false],
   ]) {
     await t.test(`${name}@${version}`, () => {
       fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify({ name, version }));
@@ -141,8 +146,15 @@ test('CLI admits only the exact reviewed host candidates before the Python prere
       assert.equal(result.error, undefined);
       assert.equal(result.status, 1);
       assert.match(result.stderr, admitted ? /PI_VOICE_TEST_PYTHON/ : /reviewed Pi/);
+      if (!admitted) assert.match(result.stderr, /1\.6\.0, 1\.6\.1, 1\.7\.0, 1\.10\.0/, 'the refusal names every admitted version');
     });
   }
+});
+
+test('admitted host versions are one exported data list', async () => {
+  const { ADMITTED_PI_VERSIONS } = await import('../scripts/verify-windows.mjs');
+  assert.deepEqual(ADMITTED_PI_VERSIONS, ['1.6.0', '1.6.1', '1.7.0', '1.10.0']);
+  assert.ok(Object.isFrozen(ADMITTED_PI_VERSIONS));
 });
 
 test('gate requires explicit absolute Git before creating evidence', t => {

@@ -8,6 +8,9 @@ import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+// Pi versions this gate admits. Add a version only after both real-host probes and
+// the complete gate pass on it; admission alone is not a qualification receipt.
+export const ADMITTED_PI_VERSIONS = Object.freeze(['1.6.0', '1.6.1', '1.7.0', '1.10.0']);
 export function testEnvironment(inherited, { workspace, host, installationRoot = host, python, npmCli, git }) {
   const systemRoot = inherited.SystemRoot || inherited.SYSTEMROOT || inherited.WINDIR || 'C:\\Windows';
   const profile = path.join(workspace, 'profile');
@@ -99,7 +102,7 @@ export async function main() {
   const host = process.env.PI_VOICE_PI_ROOT;
   if (!host || !path.isAbsolute(host)) throw Error('Set PI_VOICE_PI_ROOT to a trusted absolute installed Pi package directory');
   const pkg = JSON.parse(fs.readFileSync(path.join(host, 'package.json'), 'utf8'));
-  if (pkg.name !== '@earendil-works/pi-coding-agent' || !['1.6.0', '1.6.1', '1.7.0'].includes(pkg.version)) throw Error('This local matrix requires reviewed Pi 1.6.0, 1.6.1 or 1.7.0; other versions remain unqualified');
+  if (pkg.name !== '@earendil-works/pi-coding-agent' || !ADMITTED_PI_VERSIONS.includes(pkg.version)) throw Error(`This local matrix requires reviewed Pi ${ADMITTED_PI_VERSIONS.join(', ')}; other versions remain unqualified`);
   const python = absoluteFile(process.env.PI_VOICE_TEST_PYTHON, 'PI_VOICE_TEST_PYTHON');
   const npmCli = absoluteFile(process.env.NPM_CLI_JS, 'NPM_CLI_JS');
   const git = absoluteFile(process.env.PI_VOICE_TEST_GIT, 'PI_VOICE_TEST_GIT');
