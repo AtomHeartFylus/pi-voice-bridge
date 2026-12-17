@@ -7,9 +7,12 @@
   installations. Upgrading does not move files or rewrite saved paths.
   If a backend lives inside the package, [switch to a stable location](docs/configuration.md#where-new-reference-installations-go)
   before removing the old copy.
-- Suggest `/voice-bridge config` in the interactive terminal when default
-  reference assets are missing. Capture failures now point to
-  `/voice-bridge doctor`; no automatic setup or audio test is performed.
+- Suggest `/voice-bridge config` once per loaded extension in the interactive
+  terminal when an enabled reference backend uses package defaults and a default
+  model or Python executable is missing. This check covers only packages on the
+  Windows system drive and skips custom adapters, commands and configured
+  locations. Capture failures now point to `/voice-bridge doctor`; no automatic
+  setup or audio test is performed.
 
 ## 0.1.5 — 2026-12-17
 

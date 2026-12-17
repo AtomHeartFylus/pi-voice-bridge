@@ -568,10 +568,12 @@ export function install(pi: any, deps: any = {}) {
       if (pi.getFlag('voice-orchestrator') === 'on' || pi.getFlag('voice-orchestrator-reader') === 'on') ctx.ui.notify('--voice-orchestrator/--voice-orchestrator-reader are deprecated and have no effect. Use --voice-control on and --voice-reader on to opt in.', 'warning');
     } catch {}
     if (ctx.mode !== 'tui') return;
-    if (ctx.hasUI && !setupHintShown && missingDefaultAssets(activeSettings, deps.setupHintDefaults)) {
-      setupHintShown = true;
-      notify({ ctx }, 'VoiceBridge could not find default speech files. Run /voice-bridge config to choose or prepare backends.');
-    }
+    try { // Advisory only: a failed check must not skip the terminal handlers below.
+      if (ctx.hasUI && !setupHintShown && missingDefaultAssets(activeSettings, deps.setupHintDefaults)) {
+        setupHintShown = true;
+        notify({ ctx }, 'VoiceBridge could not find default speech files. Run /voice-bridge config to choose or prepare backends.');
+      }
+    } catch {}
     try {
       offTerminal = ctx.ui.onTerminalInput((data: string) => {
         if (settingsOpen) return;
