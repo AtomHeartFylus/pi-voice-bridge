@@ -216,7 +216,7 @@ test('the queue is capped by message count including foreign-held items; oldest 
   assert.deepEqual([e.action, e.reason, e.count, e.maxMessages], ['evicted', 'messages', 1, 3]);
   assert.equal(e.queuedMessages, 3); assert.ok(Number.isInteger(e.units) && e.units === 'secret transcript a'.length && Number.isInteger(e.queuedUnits));
   assert.doesNotMatch(JSON.stringify(e), /secret|transcript/);
-  assert.deepEqual(r.snapshot().counters, { evicted: 1, rejected: 0 });
+  assert.deepEqual(r.snapshot().counters, { evicted: 1, rejected: 0, skipped: 0 });
   assert.deepEqual([r.snapshot().usage.messages, r.snapshot().limits.maxMessages, r.snapshot().limits.maxUnits, r.snapshot().limits.maxRecentIds], [3, 3, 262144, 512]);
 });
 
@@ -234,7 +234,7 @@ test('an oversize final is rejected whole: never truncated, queue untouched, no 
   const speech = fake(), { r, limits, current } = heldReader(speech, { limits: { maxUnits: 10 } });
   item(r, 'keep', 'a');
   assert.equal(item(r, 'x'.repeat(11), 'big'), false);
-  assert.deepEqual(r.snapshot().queue.map(x => x.id), ['a']); assert.deepEqual(r.snapshot().counters, { evicted: 0, rejected: 1 });
+  assert.deepEqual(r.snapshot().queue.map(x => x.id), ['a']); assert.deepEqual(r.snapshot().counters, { evicted: 0, rejected: 1, skipped: 0 });
   assert.deepEqual([limits[0].action, limits[0].reason, limits[0].incomingUnits, limits[0].maxUnits], ['rejected', 'oversize', 11, 10]);
   assert.equal(item(r, '😀😀😀😀😀😀', 'wide'), false, 'six emoji are twelve UTF-16 units');
   current.add('exact'); assert.equal(item(r, 'y'.repeat(10), 'exact'), true);

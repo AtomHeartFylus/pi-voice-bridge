@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Fix the optional reader stalling on a final that contains control characters
+  (for example raw terminal colour codes) or ill-formed Unicode. Such a final is
+  now skipped whole with a notice that does not echo it; later finals play and
+  the conversation text is unchanged. Previously `/voice resume` retried the same
+  final and every later final stayed queued.
 - Reorganize `/voice-settings` by task: Voice input, Spoken replies, Optional
   workflows, Advanced backends and About. Each setting shows what it does, its
   value in use, its saved preference and any unsaved change; **Review and save**

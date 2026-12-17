@@ -20,15 +20,18 @@ function partition(text) {
 }
 
 import { resolveFinalQueueLimits, createRecentIds } from './final-queue-policy.mjs';
+import { isSpeakableSegment } from './response-speech.mjs';
 
 // Queue bounds (see final-queue-policy.mjs): maxMessages and maxUnits cover EVERY retained item, including the active
 // one and items held for another branch; completed segments still count because their text is retained until the item
 // is removed. Overflow evicts the oldest WAITING item(s), never the active one, and never truncates; a final that cannot
 // fit even then is rejected whole. Each limit event is one structured onLimit call carrying counts only, never text.
+// A final with any segment the speech channel would reject (control characters, ill-formed text) is skipped whole and
+// never queued, evicting nothing; its id is remembered so a re-delivery is ignored. One onSkip event carries counts only.
 // Duplicate protection = ids currently queued (always) + the last maxRecentIds removed ids (finite window, not forever).
-export function createFinalReader({ speech, canPlay = () => true, canPlayItem = () => true, onHold = () => {}, onStatus = () => {}, onError = () => {}, onLimit = () => {}, limits: limitOverrides } = {}) {
+export function createFinalReader({ speech, canPlay = () => true, canPlayItem = () => true, onHold = () => {}, onStatus = () => {}, onError = () => {}, onLimit = () => {}, onSkip = () => {}, limits: limitOverrides } = {}) {
   const limits = resolveFinalQueueLimits(limitOverrides);
-  const queue = [], queued = new Set(), recent = createRecentIds(limits.maxRecentIds), holds = new Set(), counters = { evicted: 0, rejected: 0 };
+  const queue = [], queued = new Set(), recent = createRecentIds(limits.maxRecentIds), holds = new Set(), counters = { evicted: 0, rejected: 0, skipped: 0 };
   let active = null, disposed = false, waiting = false, sequence = 0, queuedUnits = 0;
   const notify = () => { try { onStatus({ disposed, holds: [...holds], active: !!active, phase: active?.phase, waiting, pendingMessages: queue.length, pendingUnits: queuedUnits }); } catch {} };
   // Removal is always by identity: the active or finished item is not necessarily queue[0].
@@ -106,7 +109,12 @@ export function createFinalReader({ speech, canPlay = () => true, canPlayItem = 
     if (typeof text !== 'string') throw new TypeError('text must be a string');
     if (!text.trim()) return false;
     if (id !== undefined && (queued.has(id) || recent.has(id))) return false;
-    const units = text.length;
+    const units = text.length, segments = partition(text);
+    if (!segments.every(segment => !segment.trim() || isSpeakableSegment(segment))) {
+      counters.skipped++; if (id !== undefined) recent.add(id);
+      try { onSkip({ reason: 'unspeakable', units }); } catch {}
+      return false;
+    }
     if (units > limits.maxUnits) { counters.rejected++; emit({ action: 'rejected', reason: 'oversize', incomingUnits: units }); return false; }
     // Oldest waiting items (never the active one) are evicted until the new final fits. If it cannot fit even then,
     // nothing is evicted and the new final is rejected so audio and acknowledgements are untouched.
@@ -121,7 +129,7 @@ export function createFinalReader({ speech, canPlay = () => true, canPlayItem = 
     const overMessages = queue.length >= limits.maxMessages, overUnits = queuedUnits + units > limits.maxUnits, evictedUnits = victims.reduce((n, v) => n + v.units, 0);
     for (const victim of victims) remove(victim);
     if (id !== undefined) queued.add(id);
-    queue.push({ id, session, entryId, segments: partition(text), cursor: 0, units }); queuedUnits += units;
+    queue.push({ id, session, entryId, segments, cursor: 0, units }); queuedUnits += units;
     if (victims.length) { counters.evicted += victims.length; emit({ action: 'evicted', reason: overMessages && overUnits ? 'messages-and-units' : overMessages ? 'messages' : 'units', count: victims.length, units: evictedUnits, incomingUnits: units }); }
     notify(); pump(); return true;
   }

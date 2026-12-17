@@ -11,15 +11,21 @@ export const stopSpeech = () => globalThis[slotKey]?.stop() ?? Promise.resolve(t
 // Observe actual close, including an owner retained across an extension reload; never stop it here.
 export const waitSpeechIdle = () => globalThis[slotKey]?.closed ?? Promise.resolve();
 
+// Tab, LF and CR stay speakable; every other C0/C1 control does not.
+const unspeakableControl = /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/u;
+// The single source of truth for what one speech segment may contain (also used by the final reader's pre-queue check).
+export const SPEECH_SEGMENT_MAX_UNITS = 512;
+export const isSpeakableSegment = text => typeof text === 'string' && !!text.trim() && text.length <= SPEECH_SEGMENT_MAX_UNITS && text.isWellFormed() && !unspeakableControl.test(text);
+
 export function startSpeech(text, deps = {}) {
-  if (typeof text !== 'string' || !text.trim() || text.length > 4096 || !text.isWellFormed() || /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/u.test(text)) {
+  if (typeof text !== 'string' || !text.trim() || text.length > 4096 || !text.isWellFormed() || unspeakableControl.test(text)) {
     throw new Error('Cannot read reply: invalid text or more than 4096 characters.');
   }
   return startRequest({ text }, deps);
 }
 
 export function startSpeechSegments(segments, deps = {}) {
-  if (!Array.isArray(segments) || segments.length < 1 || segments.length > 16 || segments.some(text => typeof text !== 'string' || !text.trim() || text.length > 512 || !text.isWellFormed() || /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/u.test(text))) throw new Error('Invalid speech segments.');
+  if (!Array.isArray(segments) || segments.length < 1 || segments.length > 16 || !segments.every(isSpeakableSegment)) throw new Error('Invalid speech segments.');
   return startRequest({ segments: [...segments] }, deps);
 }
 

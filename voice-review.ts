@@ -154,6 +154,8 @@ export function install(pi: any, deps: any = {}) {
       setVoiceWidget('voice-reader', readerContext, !state.active ? undefined : state.holds.length ? 'Reading paused — waiting for audio to close…' : state.phase === 'speaking' ? 'Reading response (Esc pauses, F6 to speak)' : 'Preparing speech with configured backend (Esc pauses, F6 to speak)', phase);
     },
     onError: (error: any) => { try { readerContext?.ui.notify(`Reading paused: ${error.message}. Remaining text preserved; use /voice resume to retry.`, 'warning'); } catch {} },
+    // The skip event carries counts only; the notice never echoes the reply.
+    onSkip: () => { try { readerContext?.ui.notify('Reading skipped a reply containing characters that cannot be spoken. The text stays in the conversation.', 'warning'); } catch {} },
   });
   const finals = createFinalCollector({ isEligible: readerAdmissible, onLimit: onQueueLimit,
     // Always true after enqueue: a documented cap rejection/eviction is reported by onLimit and must not be retried forever.

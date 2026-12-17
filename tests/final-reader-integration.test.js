@@ -635,3 +635,16 @@ for (const kind of ['doctor', 'config']) test(`${kind} release does not read in 
     state.release(); await running; await tick(); assert.equal(f.calls.length, 0);
   }
 });
+
+test('an unspeakable final is skipped with a text-free notice and does not block the next final', async t => {
+  const f = await fixture(t);
+  f.final('1', 'Raw \x1b[31mterminal\x1b[0m output'); f.final('2', 'Readable reply'); await tick();
+  assert.equal(f.calls.length, 1);
+  assert.deepEqual(f.calls[0].segments, ['Readable reply']);
+  const notices = f.notices.filter(text => /skipped/i.test(text));
+  assert.equal(notices.length, 1);
+  assert.match(notices[0], /stays in the conversation/);
+  assert.doesNotMatch(notices[0], /terminal|output|\x1b|\/voice resume/);
+  f.commands.voice('status', f.ctx); assert.ok(!f.notices.some(text => /paused \(error\)/.test(text)), 'no error hold');
+  f.finish(f.calls[0]);
+});
