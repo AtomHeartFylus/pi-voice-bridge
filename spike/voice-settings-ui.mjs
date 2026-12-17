@@ -55,7 +55,7 @@ function saveFailure(error) {
 }
 
 /** UI only: the caller owns validation, persistence and application of changes. */
-export async function openVoiceSettings(ctx, { file, active, saved, preview, save, process: runtime = {} }) {
+export async function openVoiceSettings(ctx, { file, active, saved, preview, captureStartup, save, process: runtime = {} }) {
   if (ctx.mode !== 'tui' || !ctx.hasUI) {
     ctx.ui?.notify('/voice-settings requires interactive TUI', 'error');
     return;
@@ -71,17 +71,31 @@ export async function openVoiceSettings(ctx, { file, active, saved, preview, sav
       ? `permission ${permission}; this Pi process is selected with ${spec.flag}${active[field.key] === true ? '.' : ', but the permission blocks it.'}`
       : `permission ${permission}; this Pi process is not selected (restart Pi with ${spec.flag}).`;
   };
-  const autoSendWillSend = () => {
-    if (draft.autoSend === true) return true;
-    if (draft.autoSend !== null || typeof preview !== 'function') return false;
-    try { return preview({ ...draft, autoSend: null }).autoSend === true; } catch { return false; }
+  // Startup value of one field with the current draft. Capture fields fall back to their flag-only value when the full
+  // configuration preview fails; anything else still throws.
+  const startupValue = key => {
+    try {
+      if (typeof preview !== 'function') throw Error('preview unavailable');
+      return preview({ ...draft, [key]: null })[key];
+    } catch (error) {
+      if (!['autoSend', 'maxSeconds'].includes(key) || typeof captureStartup !== 'function') throw error;
+      const value = captureStartup(key);
+      if (value === undefined) throw error;
+      return value;
+    }
+  };
+  // 'on', 'off' or 'unknown'. Unknown is reported as a possible automatic send, never as OFF.
+  const autoSendOutlook = () => {
+    if (draft.autoSend === true) return 'on';
+    if (draft.autoSend !== null) return 'off';
+    try { const value = startupValue('autoSend'); return value === true ? 'on' : value === false ? 'off' : 'unknown'; } catch { return 'unknown'; }
   };
   const changedFields = () => fields.filter(field => Object.hasOwn(draft, field.key));
   // The caller resolves the preview with the same bootstrap inputs as saving, without effects.
   const startupText = (field, full = false) => {
     try {
-      if (typeof preview !== 'function') return 'Startup: unavailable';
-      const value = preview({ ...draft, [field.key]: null })[field.key];
+      if (typeof preview !== 'function' && typeof captureStartup !== 'function') return 'Startup: unavailable';
+      const value = startupValue(field.key);
       return `Startup: ${value === undefined ? 'not set' : (full ? valueText(field, value) : compactValue(field, value))}`;
     } catch { return 'Startup: unavailable (configuration needs review)'; }
   };
@@ -156,7 +170,8 @@ export async function openVoiceSettings(ctx, { file, active, saved, preview, sav
         const before = applySaved ? compactValue(field, active[field.key]) : Object.hasOwn(saved, field.key) ? compactValue(field, saved[field.key]) : 'Startup value';
         return `${field.label} | ${before} -> ${draftText(field)}; ${applySaved ? 'apply saved choice; next capture' : running && field.immediate ? 'next capture' : 'reload needed'}`;
       });
-      const selection = await ctx.ui.select(`Review ${changes.length} change(s) — not saved yet\nShared across projects using this Pi agent directory. Select a change to inspect its full values.\nSaving does not reload, stop an active operation, record or play audio.${running ? '' : '\nThe voice runtime is not active in this process; saving applies nothing until /reload or restart.'}${autoSendWillSend() ? `\nAutomatic sending ON: ${running ? 'the' : 'after /reload or restart, the'} next capture will be sent automatically, without reviewing it first.` : ''}${[true, null].includes(draft.finalReaderEnabled) ? '\nReader also needs TTS and Pi launched/restarted with --voice-reader on.' : ''}${[true, null].includes(draft.remoteControlEnabled) ? '\nRemote control also needs Pi launched/restarted with --voice-control on.' : ''}`, [...reviewRows, 'Save changes', 'Back']);
+      const selection = await ctx.ui.select(`Review ${changes.length} change(s) — not saved yet\nShared across projects using this Pi agent directory. Select a change to inspect its full values.\nSaving does not reload, stop an active operation, record or play audio.${running ? '' : '\nThe voice runtime is not active in this process; saving applies nothing until /reload or restart.'}${(outlook => outlook === 'on' ? `\nAutomatic sending ON: ${running ? 'the' : 'after /reload or restart, the'} next capture will be sent automatically, without reviewing it first.`
+        : outlook === 'unknown' ? '\nAutomatic sending may be ON: its startup value could not be determined, so the next capture may be submitted without review.' : '')(autoSendOutlook())}${[true, null].includes(draft.finalReaderEnabled) ? '\nReader also needs TTS and Pi launched/restarted with --voice-reader on.' : ''}${[true, null].includes(draft.remoteControlEnabled) ? '\nRemote control also needs Pi launched/restarted with --voice-control on.' : ''}`, [...reviewRows, 'Save changes', 'Back']);
       if (selection === undefined || selection === 'Back') break;
       const index = reviewRows.indexOf(selection);
       if (index >= 0) { await editField(changes[index]); continue; }

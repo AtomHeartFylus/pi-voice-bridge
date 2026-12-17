@@ -458,6 +458,30 @@ test('Review warns when Use startup value on autoSend resolves ON from the CLI, 
   } finally { await f.close(); }
 });
 
+// Audit scenario: TTS is turned on while its saved arguments still lack a command, so the full configuration preview fails.
+for (const [flag, sends] of [['on', true], ['off', false]]) test(`with an otherwise invalid draft, Review still shows the CLI auto-send startup value (${flag})`, async () => {
+  const { createVoiceSettingsStore } = await import('../spike/voice-settings.mjs');
+  const f = await fixture({ initial: { autoSend: false, ttsEnabled: false, ttsArgs: ['adapter.mjs'] }, flags: { 'voice-auto-send': flag } });
+  try {
+    const other = createVoiceSettingsStore({ file: f.store.file });
+    let warnedBeforeSave;
+    f.decisions.push('Spoken replies', 'Spoken reply permission', 'ON', 'Back', 'Voice input', 'Send dictated messages automatically', 'Use startup value', 'Back', 'Review and save',
+      ({ title }) => { warnedBeforeSave = /next capture will be sent automatically/i.test(title); other.update({ ttsCommand: process.execPath }); return 'Save changes'; }, 'Cancel');
+    await f.commands['voice-settings']('', f.ctx);
+    const detail = f.menus.find(menu => menu.title.startsWith('Send dictated messages automatically\n')).title;
+    const review = f.menus.find(menu => menu.title.startsWith('Review '));
+    assert.match(detail, new RegExp(`Startup: ${flag.toUpperCase()}`));
+    assert.match(review.options[0], new RegExp(`OFF -> Startup: ${flag.toUpperCase()}`));
+    assert.equal(warnedBeforeSave, sends, 'the warning reflects the startup value before the user saves');
+    assert.doesNotMatch(review.title, /may be ON/);
+    await f.shortcuts.f6(f.ctx); const c = f.children.at(-1).child;
+    for (const m of [{ type: 'ready' }, { type: 'recording' }, { type: 'processing', reason: 'timeout' }, { type: 'result', text: 'synthetic transcript' }]) c.emit('message', m);
+    c.emit('close', 0, null); await new Promise(resolve => setImmediate(resolve));
+    assert.equal(f.sent.length, sends ? 1 : 0);
+    assert.equal(f.drafts.some(text => String(text).includes('synthetic transcript')), !sends);
+  } finally { await f.close(); }
+});
+
 test('inactive voice runtime is stated in the detail, timing is reload-only and a save applies nothing', async () => {
   const f = await fixture({ flags: { 'voice-auto-send': 'bogus' }, decisions: ['Voice input', 'Send dictated messages automatically', 'Back', 'Recording time limit', 'Back', 'Back', 'Voice input', 'Send dictated messages automatically', 'OFF', 'Back', 'Review and save', 'Save changes'] });
   try {

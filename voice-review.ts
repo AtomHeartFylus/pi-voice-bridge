@@ -23,10 +23,16 @@ const playbackSlotKey = Symbol.for('pi-voice-bridge.ordinary-playback');
 const slots = globalThis as any;
 const validText = (t: unknown): t is string => typeof t === 'string' && t.length <= 4096 && !!t.trim() && !/[\x00-\x1f\x7f-\x9f]/u.test(t) && !/^\s*[/!]/u.test(t);
 
+const parseAutoSendFlag = (value: unknown) => {
+  if (value !== 'on' && value !== 'off') throw new Error('--voice-auto-send requires on or off.');
+  return value === 'on';
+};
+const parseMaxSecondsFlag = (value: unknown) => {
+  if (typeof value !== 'string' || !/^[1-9]\d*$/.test(value) || Number(value) > 300) throw new Error('--voice-max-seconds requires an integer from 1 to 300.');
+  return Number(value);
+};
 export function parseVoiceSettings(autoSend: unknown, seconds: unknown) {
-  if (autoSend !== 'on' && autoSend !== 'off') throw new Error('--voice-auto-send requires on or off.');
-  if (typeof seconds !== 'string' || !/^[1-9]\d*$/.test(seconds) || Number(seconds) > 300) throw new Error('--voice-max-seconds requires an integer from 1 to 300.');
-  return { autoSend: autoSend === 'on', maxSeconds: Number(seconds) };
+  return { autoSend: parseAutoSendFlag(autoSend), maxSeconds: parseMaxSecondsFlag(seconds) };
 }
 
 export function operationLifetimeMs(manual: boolean, maxSeconds: number) {
@@ -1034,6 +1040,10 @@ export function install(pi: any, deps: any = {}) {
       // Per-process facts: only the raw launch flags select the reader/control process; saved permission never does.
       await openVoiceSettings(ctx, { file: settingsStore.file, active: activePresentation, saved: initial,
         process: { running, reader: readerSelected, control: pi.getFlag('voice-control') === 'on' },
+        // Without a saved override, a capture field resolves from its own launch flag or default only, so its startup
+        // value stays known even when another part of the draft configuration is invalid.
+        captureStartup: (key: string) => key === 'autoSend' ? parseAutoSendFlag(pi.getFlag('voice-auto-send'))
+          : key === 'maxSeconds' ? parseMaxSecondsFlag(pi.getFlag('voice-max-seconds')) : undefined,
         preview: (patch: any) => {
           const values = { ...initial };
           for (const [key, value] of Object.entries(patch)) { if (value === null) delete values[key]; else values[key] = value; }

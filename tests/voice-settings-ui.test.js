@@ -1,7 +1,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 
-async function run(decisions, { saved = {}, active = { sttEnabled: true, autoSend: true, maxSeconds: 60, ttsEnabled: false }, fail = false, failure, mode = 'tui', hasUI = true, pendingReload = true, preview, savedAfter, process } = {}) {
+async function run(decisions, { saved = {}, active = { sttEnabled: true, autoSend: true, maxSeconds: 60, ttsEnabled: false }, fail = false, failure, mode = 'tui', hasUI = true, pendingReload = true, preview, captureStartup, savedAfter, process } = {}) {
   const { openVoiceSettings } = await import('../spike/voice-settings-ui.mjs');
   const calls = [], notices = [], menus = [], inputs = [];
   const ctx = { mode, hasUI, ui: {
@@ -17,7 +17,7 @@ async function run(decisions, { saved = {}, active = { sttEnabled: true, autoSen
     input: async (title, placeholder) => { inputs.push({ title, placeholder }); assert.ok(decisions.length, 'Unexpected input after decisions exhausted'); return decisions.shift(); },
     notify: (...args) => notices.push(args),
   }};
-  const result = await openVoiceSettings(ctx, { file: '/agent/voice-bridge.json', active, saved, preview, process, save: async patch => {
+  const result = await openVoiceSettings(ctx, { file: '/agent/voice-bridge.json', active, saved, preview, captureStartup, process, save: async patch => {
     calls.push(patch); if (fail) throw failure ?? Error('disk');
     const stored = { ...saved };
     for (const [key, value] of Object.entries(patch)) { if (value === null) delete stored[key]; else stored[key] = value; }
@@ -418,6 +418,34 @@ test('startup preview resolving autoSend ON warns on Review that the next captur
   assert.doesNotMatch(reviewOf(unavailable).title, /sent automatically|C7SECRET/i);
   const other = await run(['Voice input', 'Recording time limit', 'Edit value', '30', 'Back', 'Review and save', 'Back', 'Cancel'], { active: { autoSend: true, maxSeconds: 60 } });
   assert.doesNotMatch(reviewOf(other).title, /sent automatically/i);
+});
+test('the auto-send warning uses the flag-only startup value when the full configuration preview fails', async () => {
+  const steps = ['Voice input', 'Send dictated messages automatically', 'Use startup value', 'Back', 'Review and save', 'Back', 'Cancel'];
+  const broken = () => { throw Error('C7SECRET backend invalid'); };
+  const on = await run([...steps], { saved: { autoSend: false }, active: { autoSend: false }, preview: broken, captureStartup: key => ({ autoSend: true, maxSeconds: 45 })[key] });
+  assert.match(reviewOf(on).title, /next capture will be sent automatically/i);
+  assert.match(reviewOf(on).options[0], /OFF -> Startup: ON/);
+  assert.match(detail(on, 'Send dictated messages automatically').title, /Startup: ON/);
+  assert.doesNotMatch(JSON.stringify(on.menus), /C7SECRET/);
+  const off = await run([...steps], { saved: { autoSend: true }, active: { autoSend: true }, preview: broken, captureStartup: key => ({ autoSend: false, maxSeconds: 45 })[key] });
+  assert.doesNotMatch(reviewOf(off).title, /sent automatically|may be ON/i);
+  assert.match(detail(off, 'Send dictated messages automatically').title, /Startup: OFF/);
+  const seconds = await run(['Voice input', 'Recording time limit', 'Use startup value', 'Back', 'Cancel'], { saved: { maxSeconds: 30 }, active: { maxSeconds: 30 }, preview: broken, captureStartup: key => ({ autoSend: false, maxSeconds: 45 })[key] });
+  assert.match(detail(seconds, 'Recording time limit').title, /Startup: 45 s/);
+});
+test('when no startup value can be determined, Review warns that the next capture may be submitted without review', async () => {
+  const steps = ['Voice input', 'Send dictated messages automatically', 'Use startup value', 'Back', 'Review and save', 'Back', 'Cancel'];
+  const broken = () => { throw Error('C7SECRET'); };
+  for (const captureStartup of [undefined, () => { throw Error('C7SECRET flag'); }]) {
+    const r = await run([...steps], { saved: { autoSend: false }, active: { autoSend: false }, preview: broken, captureStartup });
+    assert.match(reviewOf(r).title, /Automatic sending may be ON/);
+    assert.match(reviewOf(r).title, /may be submitted without review/);
+    assert.doesNotMatch(reviewOf(r).title, /will be sent automatically|C7SECRET/);
+  }
+  const explicitOff = await run(['Voice input', 'Send dictated messages automatically', 'OFF', 'Back', 'Review and save', 'Back', 'Cancel'], { saved: { autoSend: true }, active: { autoSend: true }, preview: broken, captureStartup: () => true });
+  assert.doesNotMatch(reviewOf(explicitOff).title, /sent automatically|may be ON|without review/i);
+  const unrelated = await run(['Voice input', 'Recording time limit', 'Edit value', '30', 'Back', 'Review and save', 'Back', 'Cancel'], { active: { autoSend: true, maxSeconds: 60 }, preview: broken });
+  assert.doesNotMatch(reviewOf(unrelated).title, /sent automatically|may be ON/i);
 });
 test('an inactive voice runtime is stated plainly and every timing is reload/restart-only', async () => {
   const process = { running: false, reader: false, control: false };

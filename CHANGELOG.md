@@ -26,6 +26,10 @@
   but stay inactive until a preference reload or a new Pi process.
 - When the voice runtime is not active, settings say so and describe changes as
   reload/restart-only.
+- Review warns whenever the next capture would be sent automatically, including
+  **Use startup value** while another part of the draft configuration is still
+  invalid; if the startup value cannot be determined, it warns that the capture
+  may be submitted without review.
 - Add `pipeline` to the reference Italian Kokoro lexicon (29 entries). Like the
   other entries it is a candidate, not a listening-approved pronunciation.
 
