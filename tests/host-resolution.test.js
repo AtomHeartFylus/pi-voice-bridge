@@ -92,7 +92,7 @@ test('valid alternate host exports and getters are checked without invoking gett
 });
 
 test('actual API probes reject bad roots nonzero with actionable root errors', () => {
-  for (const name of ['voice-steering-pi-api.mjs', 'voice-config-pi-api.mjs', 'npm-package-smoke.mjs']) {
+  for (const name of ['voice-steering-pi-api.mjs', 'voice-config-pi-api.mjs', 'voice-workflow-pi-api.mjs', 'npm-package-smoke.mjs']) {
     const result = spawnSync(process.execPath, [path.join(__dirname, name)], { env: { ...process.env, PI_VOICE_PI_ROOT: 'relative' }, encoding: 'utf8', shell: false });
     assert.notEqual(result.status, 0, name);
     assert.match(result.stderr, /PI_VOICE_PI_ROOT.*absolute|absolute.*PI_VOICE_PI_ROOT/, name);

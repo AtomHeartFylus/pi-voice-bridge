@@ -45,7 +45,7 @@ async function loadHostModule(key, root = process.env.PI_VOICE_PI_ROOT) {
   root = resolveHost(root);
   const contract = contracts[key];
   if (!contract) throw Error(`Unknown test host contract: ${key}`);
-  const fail = detail => new Error(`Pi host API ${contract.file} at ${root}: ${detail}. Use a reviewed compatible Pi installation in PI_VOICE_PI_ROOT and rerun both API probes.`);
+  const fail = detail => new Error(`Pi host API ${contract.file} at ${root}: ${detail}. Use a reviewed compatible Pi installation in PI_VOICE_PI_ROOT and rerun all API probes.`);
   const file = path.join(root, contract.file);
   try { if (!fs.statSync(file).isFile()) throw Error('not a regular file'); }
   catch { throw fail('required module is missing or not a regular file'); }

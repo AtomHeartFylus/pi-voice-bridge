@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-// Pi versions this gate admits. Add a version only after both real-host probes and
+// Pi versions this gate admits. Add a version only after all real-host probes and
 // the complete gate pass on it; admission alone is not a qualification receipt.
 export const ADMITTED_PI_VERSIONS = Object.freeze(['1.6.0', '1.6.1', '1.7.0', '1.10.0']);
 export function testEnvironment(inherited, { workspace, host, installationRoot = host, python, npmCli, git }) {
@@ -88,6 +88,7 @@ export function regressionChecks({ npmCli, python, project }) {
     { name: 'python-tests', command: python, args: ['-I', '-m', 'unittest', 'discover', '-s', 'tests', '-p', 'test_*.py'] },
     { name: 'steering-api', command: process.execPath, args: [path.join(root, 'tests/voice-steering-pi-api.mjs')], cwd: project },
     { name: 'config-api', command: process.execPath, args: [path.join(root, 'tests/voice-config-pi-api.mjs')], cwd: project },
+    { name: 'workflow-api', command: process.execPath, args: [path.join(root, 'tests/voice-workflow-pi-api.mjs')], cwd: project },
     { name: 'npm-smoke', command: process.execPath, args: ['tests/npm-package-smoke.mjs'] },
   ];
 }
@@ -132,8 +133,8 @@ export async function main() {
     const failed = results.find(item => item.exitCode !== 0 || item.error || item.signal);
     console.log(`Windows regression evidence: ${output}`);
     if (failed) { console.error(`FAIL ${failed.name}: exit ${failed.exitCode}, signal ${failed.signal}, error ${failed.error}`); return Number.isInteger(failed.exitCode) && failed.exitCode > 0 ? failed.exitCode : 1; }
-    if (results.length !== 6) throw Error('Incomplete regression matrix');
-    console.log('PASS local non-audio matrix; both real API probes used the byte-compared alternate host path. Human/native tiers remain untested.');
+    if (results.length !== 7) throw Error('Incomplete regression matrix');
+    console.log('PASS local non-audio matrix; all three real API probes used the byte-compared alternate host path. Human/native tiers remain untested.');
     return 0;
   } finally {
     fs.rmSync(workspace, { recursive: true, force: true });

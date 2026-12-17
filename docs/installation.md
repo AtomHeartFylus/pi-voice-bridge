@@ -217,11 +217,11 @@ The required local non-audio target matrix is **Windows x64, Node 24.18.0, npm
 11.16.0, Pi 1.10.0 and Python 3.13.18 x64**. This names the tools for qualification,
 not a completed result for arbitrary package bytes. Other combinations are not
 implicitly supported by Pi's `*` peer convention. These tests depend on Pi
-internal APIs; both real-host probes must pass when qualifying another version.
+internal APIs; all real-host probes must pass when qualifying another version.
 The gate admits exactly the Pi versions in `ADMITTED_PI_VERSIONS` in
 `scripts/verify-windows.mjs` (a source-checkout tool, not shipped in the npm package):
 currently 1.6.0, 1.6.1, 1.7.0 and 1.10.0. Admission alone is not a host-specific candidate qualification;
-add a version only after both real-host probes and the complete gate pass on it.
+add a version only after all real-host probes and the complete gate pass on it.
 Pi 1.7.0 was the target through VoiceBridge 0.1.4. Pi 1.6.0 and 1.6.1 have not been
 reverified with the current dependency-layout harness. Earlier Pi 1.6.x receipts stay
 historical; each identified archive needs its own receipts for the stated host.
@@ -264,7 +264,7 @@ absolute `PI_VOICE_PI_ROOT`, trusted npm and Git for retained-candidate creation
 silent skips. Real-host cases are separated from their neighboring fixture tests
 so the latter remain in the host-free suite.
 
-The full gate has six stages: both Node suites, Python discovery, two real Pi API
+The full gate has seven stages: both Node suites, Python discovery, three real Pi API
 probes and offline package/loader smoke. The GitHub Windows workflow covers only
 the host-free suite and `npm pack --dry-run --ignore-scripts`; it does not qualify
 host compatibility, inference, audio or the full matrix.
@@ -283,9 +283,13 @@ compares every regular file's SHA-256 with the source before/after copying, and
 rejects links/reparse points. `host-copy.json` retains the scope, selected-package
 mapping and byte comparison. The API probes resolve TUI from that selected host,
 not from a hardcoded package-local dependency path. It then
-runs `npm test`, `npm run test:host`, Python unittest discovery, both
-`voice-steering-pi-api.mjs` and `voice-config-pi-api.mjs`, and the real offline
-npm pack/install/loader smoke.
+runs `npm test`, `npm run test:host`, Python unittest discovery, the steering,
+configuration and workflow API probes, and the real offline npm pack/install/loader
+smoke. The workflow probe drives Pi's extension runner, in-memory session,
+terminal input dispatcher and editor without opening a terminal. It connects
+shortcuts to the editor in the test harness and simulates capture, playback and
+agent events. It checks draft ownership, cancellation, reply attribution and
+reader behavior, not CLI shortcut wiring, provider submission or audible output.
 The API probes run from an isolated project; the source-based unit suites run
 from the checkout. Agent/home/AppData/npm profiles are temporary. The environment
 is constructed from an allowlist, excluding inherited backend settings, provider
@@ -312,7 +316,8 @@ Missing/relative/invalid `PI_VOICE_PI_ROOT` fails with an actionable
 error; tests never fall back to the user's global npm layout. For a focused run,
 set the selected package and, for hoisted dependencies, the same explicit reviewed
 installation scope, then use `node --test tests/host-resolution.test.js` or invoke
-either API probe directly.
+a probe directly: `node tests/voice-steering-pi-api.mjs`,
+`node tests/voice-config-pi-api.mjs` or `node tests/voice-workflow-pi-api.mjs`.
 
 Keep evidence tiers separate: unit tests; real-host integration; artifact
 pack/install/loader; optional native transport (commands below); and human
