@@ -23,29 +23,23 @@ fixtures, installed speech engines, inference or audio.
 
 ## Batch whitespace before an LF terminator
 
-The decoder's exact batch grammar rejects a space or tab before LF. The tracked
-malformed-frame cases currently use CRLF, so a mutant that strips trailing CR,
-space and tab can survive. Add explicit negative cases for `frame + ' ' + LF`
-and `frame + '\t' + LF`, retaining existing CRLF and malformed-CR controls.
+[Decoder regressions](../tests/response-speech.test.js) now reject a space
+or tab immediately before LF in batch mode. They also retain the CRLF and
+malformed-CR controls. A decoder that treats a trailing space or tab like
+the optional CR must fail these LF cases.
 
 ## Raw output bound
 
-The 2048-code-unit limit is enforced before frame decoding, but the audit found
-that removing that check still passed the relevant tracked decoder suites. The
-current over-limit fixture also fails JSON parsing, so it does not isolate the
-bound. Add a 2049-code-unit output chunk without LF in both single-text and batch
-modes: require an immediate kill request and continued exclusive ownership until
-actual child closure. Retain the allowed-at-2048 boundary control.
+Both single-text and batch tests allow 2048 code units without LF to remain
+pending but require an immediate kill request for a 2049-unit chunk without
+LF. No JSON parsing is needed to trigger the bound. A kill request does not
+release the speech slot: the tests require actual child closure.
 
 ## Batch backend-error classification
 
-The batch decoder correctly maps a compact `{"type":"error"}` frame to reason
-`error`, but removing that special case survived the relevant tracked tests.
-Add an explicit CRLF batch-error regression. Preserve the count of earlier
-acknowledged segments and ownership until close; do not misclassify the backend
-failure as a framing error. An engine-free audit probe of the real Python emitter
-confirmed `reason: error` with one acknowledged segment when playback failed on
-the second segment; that probe is not part of the tracked gate.
+A compact `{"type":"error"}` frame with CRLF after one acknowledged segment
+must produce `reason: error`, not a protocol error. The decoder tests retain
+that first acknowledgement, reject overlapping work and wait for close.
 
 ## Independent phoneme-vocabulary oracle
 

@@ -180,6 +180,59 @@ test('CRLF framing preserves exact batch payload grammar and rejects malformed C
   }
 });
 
+for (const whitespace of [' ', '\t']) {
+  test(`batch rejects ${whitespace === ' ' ? 'space' : 'tab'} immediately before LF`, async t => {
+    const f = await fixture(t);
+    const job = f.startSegments(['one']), child = f.children.at(-1).child;
+    child.stdout.emit('data', '{"type":"synthesizing"}' + whitespace + '\n');
+    assert.equal(child.kills, 1, JSON.stringify(whitespace));
+    assert.equal(f.api.speechBusy(), true);
+    assert.throws(() => f.start('no overlap'), /busy/);
+    f.close(child, null, 'SIGTERM');
+    assert.deepEqual(await job.closed, { ok: false, reason: 'protocol', completedSegments: 0 });
+    assert.equal(f.api.speechBusy(), false);
+  });
+}
+
+for (const batch of [false, true]) {
+  test(`${batch ? 'batch' : 'single'} raw output rejects 2049 units without LF before close`, async t => {
+    const f = await fixture(t);
+    const boundary = batch ? f.startSegments(['one']) : f.start('one');
+    const control = f.children.at(-1).child;
+    control.stdout.emit('data', 'x'.repeat(2048));
+    assert.equal(control.kills, undefined, '2048 units are allowed');
+    assert.equal(f.api.speechBusy(), true);
+    f.close(control); await boundary.closed;
+    const job = batch ? f.startSegments(['one']) : f.start('one');
+    const child = f.children.at(-1).child;
+    child.stdout.emit('data', 'x'.repeat(2049));
+    assert.equal(child.kills, 1, '2049 units must be rejected immediately without LF');
+    assert.equal(f.api.speechBusy(), true);
+    assert.throws(() => f.start('no overlap'), /busy/);
+    let closed = false; job.closed.then(() => { closed = true; });
+    await Promise.resolve(); assert.equal(closed, false);
+    f.close(child, null, 'SIGTERM');
+    assert.deepEqual(await job.closed, batch
+      ? { ok: false, reason: 'protocol', completedSegments: 0 }
+      : { ok: false, reason: 'protocol' });
+    assert.equal(f.api.speechBusy(), false);
+  });
+}
+
+test('compact CRLF batch error retains earlier playback acknowledgement until close', async t => {
+  const f = await fixture(t), job = f.startSegments(['one', 'two']), child = f.children.at(-1).child;
+  child.stdout.emit('data', '{"type":"synthesizing"}\r\n{"type":"speaking","index":0}\r\n{"type":"segment-done","index":0}\r\n{"type":"speaking","index":1}\r\n');
+  assert.deepEqual(f.progress, [1]);
+  child.stdout.emit('data', '{"type":"error"}\r\n');
+  assert.equal(child.kills, 1); assert.equal(f.api.speechBusy(), true);
+  assert.throws(() => f.start('no overlap'), /busy/);
+  let closed = false; job.closed.then(() => { closed = true; });
+  await Promise.resolve(); assert.equal(closed, false);
+  f.close(child, null, 'SIGTERM');
+  assert.deepEqual(await job.closed, { ok: false, reason: 'error', completedSegments: 1 });
+  assert.deepEqual(f.progress, [1]); assert.equal(f.api.speechBusy(), false);
+});
+
 test('bare CR or missing LF cannot finish a batch, and raw output remains bounded', async t => {
   const f = await fixture(t);
   for (const wire of ['{"type":"synthesizing"}\r', '{"type":"synthesizing"}\r{"type":"speaking","index":0}\r',
