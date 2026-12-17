@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- The setup wizard now suggests `voice-bridge/stt-runtime` and
+  `voice-bridge/kokoro` under the Pi agent directory for new reference
+  installations. Upgrading does not move files or rewrite saved paths.
+  If a backend lives inside the package, [switch to a stable location](docs/configuration.md#where-new-reference-installations-go)
+  before removing the old copy.
 - Suggest `/voice-bridge config` in the interactive terminal when default
   reference assets are missing. Capture failures now point to
   `/voice-bridge doctor`; no automatic setup or audio test is performed.

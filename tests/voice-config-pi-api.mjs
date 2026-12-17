@@ -63,6 +63,52 @@ try {
   assert.equal(attempts, 0);
   assert.deepEqual(errors, []);
   assert.equal(notices.some(([, level]) => level === 'error'), false, JSON.stringify(notices));
+  // Exercise proposals through Pi's real agent directory and scripted UI. Do not
+  // require older, independently retained packages to implement new suggestions.
+  if (!process.env.PI_VOICE_TEST_PACKAGE) {
+    const originalInput = ui.input, originalConfirm = ui.confirm, prompts = [], firstDialog = dialogs.length;
+    let declined = false;
+    const stable = path.join(agentDir, 'voice-bridge');
+    const proposed = [path.join(stable, 'stt-runtime'), path.join(stable, 'kokoro')];
+    ui.input = async (title, placeholder, options) => {
+      prompts.push({ title, placeholder });
+      return originalInput(title, placeholder, options);
+    };
+    ui.confirm = async (title, message, options) => {
+      assert.equal(declined, false, 'a single decision covers both plans');
+      assert.match(message, /2 reference installation plan\(s\)/);
+      assert.equal(fs.existsSync(stable), false);
+      assert.equal(fs.existsSync(path.join(agentDir, 'voice-bridge.json')), false);
+      assert.equal(await originalConfirm(title, message, options), false);
+      declined = true;
+      return false;
+    };
+    // Empty directory input accepts the suggestion, never installation consent.
+    // Use inert absolute placeholders for both tools and explicitly decline.
+    answers.push('Both', 'Install reference', '', path.join(temp, 'npm-cli.js'), 'English',
+      'Install reference', '', path.join(temp, 'python.exe'), 'English (US) — Heart', false);
+    try { await config.handler('config', runner.createCommandContext()); }
+    finally { ui.input = originalInput; ui.confirm = originalConfirm; }
+    // Pi 1.10.0's ExtensionInputComponent ignores the placeholder argument.
+    // The title must expose the actual destination before the user presses Enter.
+    for (const [i, target] of proposed.entries()) {
+      const prompt = prompts[2 * i];
+      assert.equal(prompt.placeholder, target);
+      assert.ok(prompt.title.includes(target), 'directory prompt must display the suggested path without relying on placeholder rendering');
+    }
+    assert.equal(declined, true, 'both reference plans must reach a single explicit decline');
+    assert.equal(prompts.length, 4);
+    assert.equal(answers.length, 0, 'review reached the final confirmation');
+    const review = dialogs.slice(firstDialog).filter(d => d.title.startsWith('Review setup plan'))
+      .map(d => d.title.slice(d.title.indexOf('\n\n') + 2)).join('').replaceAll('\n', '');
+    for (const target of proposed) assert.ok(review.includes(JSON.stringify(target)), 'review must show the exact proposed destination');
+    assert.deepEqual(errors, []);
+    assert.equal(notices.some(([, level]) => level === 'error'), false, JSON.stringify(notices));
+    assert.equal(fs.existsSync(stable), false);
+    assert.equal(fs.existsSync(path.join(agentDir, 'voice-bridge.json')), false);
+    assert.equal(attempts, 0);
+    console.log('PASS isolated Pi agent directory: both proposed destinations reviewed; declining creates no asset root, preference or child.');
+  }
   // A trusted existing executable is sufficient for this deliberately static custom-path check.
   // --version is not a TTS adapter: this test proves configuration/save, NOT protocol compatibility.
   answers.push('TTS', 'Continue backend-only preparation', 'Custom compatible adapter', process.execPath, 'Edit', '["--version"]', 'Clear', true);

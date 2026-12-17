@@ -1,6 +1,7 @@
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { validateBackend } from './backend-config.mjs';
+import { suggestReferenceDirectory } from './voice-setup.mjs';
 
 export const LABELS = Object.freeze({ stt: 'STT', tts: 'TTS', both: 'Both', existing: 'Existing reference', custom: 'Custom compatible adapter', install: 'Install reference', keep: 'Keep current', edit: 'Edit', clear: 'Clear', inherit: 'Inherit', sttEnglish: 'English', sttItalian: 'Italian', english: 'English (US) — Heart', italian: 'Italian — Nicola', backendOnly: 'Continue backend-only preparation', chooseMode: 'Choose another mode', cancel: 'Cancel' });
 const WHISPER_PRESETS = Object.freeze({
@@ -110,9 +111,12 @@ export async function openVoiceConfig(ctx, { file, initial = {}, preview, planRe
       const choice = await select(`${kind.toUpperCase()} backend — reference ${kind === 'tts' ? 'Kokoro' : 'Whisper'} offers English/Italian presets and advanced options`, [LABELS.existing, LABELS.custom, LABELS.install]);
       let sameBackend = false;
       if (choice === LABELS.install) {
-        const directory = await input(`${kind} new absolute directory`, '', abs);
+        const suggestion = suggestReferenceDirectory(kind, file);
+        // Pi 1.10.0 accepts a placeholder but its interactive input does not render it.
+        const prompt = `${kind} new absolute directory` + (suggestion ? ` — leave blank to use:\n${suggestion}` : '');
+        const directory = await input(prompt, suggestion ?? '', abs);
         const extra = kind === 'stt' ? { npmCli: await input('Absolute npm-cli.js', path.join(path.dirname(process.execPath), 'node_modules/npm/bin/npm-cli.js'), abs) } : { python: await input('Trusted Python 3.13 x64 executable', '', abs) };
-        const plan = await call(() => planReference({ kind, directory, ...extra }));
+        const plan = await call(() => planReference({ kind, directory, ...extra, ...(path.resolve(directory) === suggestion ? { settingsFile: file } : {}) }));
         plans.push(plan); Object.assign(patch, plan.patch);
         if (kind === 'stt') patch.sttAdapter = null;
         else { patch.ttsCommand = null; await referenceArguments(); }

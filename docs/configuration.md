@@ -93,10 +93,36 @@ For each enabled direction, choose one of these paths:
   review and persisted preferences; they are **not credential storage**. Do not
   put secrets in them. JSON syntax/schema notifications identify the field but do
   not echo the submitted text or parser excerpts.
-- **Install the reference:** choose a new directory with an existing parent.
-  STT uses the pinned Whisper/Silero models and Windows runtime packages. TTS
+- **Install the reference:** choose a new directory for each backend. STT
+  uses the pinned Whisper/Silero models and Windows runtime packages. TTS
   uses Kokoro and a dedicated Python virtual environment. These are supported
   starting points, not requirements for other backends or languages.
+
+### Where new reference installations go
+
+The wizard suggests locations next to the user-scoped settings file, outside
+the npm package. That keeps engines and models in place when the package is
+replaced. The base is the **current Pi agent directory**, not the project:
+
+| Choice | Suggested new directory | Contents |
+| --- | --- | --- |
+| STT | `<agent-dir>/voice-bridge/stt-runtime` | Recorder runtime and a `models` subdirectory |
+| TTS | `<agent-dir>/voice-bridge/kokoro` | Kokoro models and the `venv-py313` environment |
+
+Leave the directory input blank to use the suggestion, or enter another
+absolute path with an existing parent. Review the resolved paths before
+approving. Only approved setup can create the shared `voice-bridge` directory
+or prepare a new installation. An existing installation is never overwritten:
+choose **Existing reference** to reuse it, or enter a fresh destination.
+
+**Upgrading?** No files are moved and no saved path is replaced automatically.
+If your current paths are inside a package or development checkout, prepare
+and select stable locations before removing that copy. Save, activate the
+preferences and check `/voice-bridge doctor` before retiring the old files.
+These suggestions do not change standalone runtime fallbacks or configure
+the optional Windows control host.
+
+### Language and voice presets
 
 For existing or newly installed reference Kokoro backends, the **TTS JSON options
 (Kokoro language/voice presets)** menu offers ready-to-use choices without JSON editing:
@@ -149,8 +175,8 @@ than installing packages into that interpreter's environment.
 
 Existing backend paths are offered as current values. Leaving an unchanged path
 blank keeps it without copying an inherited path into saved preferences. An
-**Install reference** destination is always a new, explicitly chosen directory;
-it is never prefilled with an existing installation root.
+**Install reference** destination must be new: the suggested path is not a
+request to reuse the current installation.
 
 Options and custom TTS arguments have separate intent choices:
 

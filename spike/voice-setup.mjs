@@ -11,9 +11,14 @@ const wheels = ['kokoro-onnx==0.6.1','espeakng-loader==0.2.4','numpy==2.4.6','on
 const branded = new WeakSet();
 function freeze(o) { if (o && typeof o === 'object' && !Object.isFrozen(o)) { Object.values(o).forEach(freeze); Object.freeze(o); } return o; }
 function absolute(p) { return typeof p === 'string' && path.isAbsolute(p) && !/[\x00-\x1f\x7f]/.test(p); }
-export function createReferencePlan({kind,directory,python,npmCli,platform=process.platform,arch=process.arch}) {
+export function suggestReferenceDirectory(kind, settingsFile) {
+ if (!absolute(settingsFile) || !['stt','tts'].includes(kind)) return undefined;
+ return path.resolve(path.dirname(settingsFile), 'voice-bridge', kind === 'stt' ? 'stt-runtime' : 'kokoro');
+}
+export function createReferencePlan({kind,directory,python,npmCli,settingsFile,platform=process.platform,arch=process.arch}) {
  if (!['stt','tts'].includes(kind) || platform !== 'win32' || arch !== 'x64' || !absolute(directory) || !absolute(kind === 'stt' ? npmCli : python)) throw Error('Windows x64 and absolute safe paths required');
  directory = path.resolve(directory);
+ const createParentIfMissing = directory === suggestReferenceDirectory(kind, settingsFile) ? path.dirname(directory) : undefined;
  const vpython = path.join(directory,'venv-py313','Scripts','python.exe');
  const patch = kind === 'stt' ? {sttRuntime:directory,sttModels:path.join(directory,'models')} : {kokoroDir:directory,python:vpython};
  const downloads = pins[kind].map(([name,size,sha256,url]) => ({url,size,sha256,destination:path.join(directory,'models',name)}));
@@ -21,10 +26,23 @@ export function createReferencePlan({kind,directory,python,npmCli,platform=proce
  {executable:python,args:['-I','-c','import sys,struct; assert sys.version_info[:2] == (3,13) and struct.calcsize("P") == 8'],cwd:directory},
  {executable:python,args:['-I','-m','venv',path.join(directory,'venv-py313')],cwd:directory},
  {executable:vpython,args:['-I','-m','pip','--isolated','install','--only-binary=:all:','--no-cache-dir','--index-url','https://pypi.org/simple',...wheels],cwd:directory,timeoutMs:3600000}];
- const summary = {directory,modelBytes:downloads.reduce((sum, item) => sum + item.size, 0),downloads,commands,packages:kind === 'stt' ? packages : wheels,noticesFile:fileURLToPath(new URL('../THIRD_PARTY_NOTICES.md', import.meta.url)),notices:'Review third-party notices and licenses. Additional dependencies and expanded disk space are required; direct pins do not lock transitive dependencies.'};
+ const summary = {directory,...(createParentIfMissing ? {createParentIfMissing} : {}),modelBytes:downloads.reduce((sum, item) => sum + item.size, 0),downloads,commands,packages:kind === 'stt' ? packages : wheels,noticesFile:fileURLToPath(new URL('../THIRD_PARTY_NOTICES.md', import.meta.url)),notices:'Review third-party notices and licenses. Additional dependencies and expanded disk space are required; direct pins do not lock transitive dependencies.'};
  const plan = freeze({kind,directory,patch,downloads,commands,summary}); branded.add(plan); return plan;
 }
 function aborted(signal) { if (signal?.aborted) throw Error('Setup aborted'); }
+async function ensureProposalParent(parent, signal) {
+ let entry;
+ try { entry = await fs.promises.lstat(parent); }
+ catch (error) {
+  if (error.code !== 'ENOENT') throw error;
+  aborted(signal);
+  // Create only this one approved parent. Another installer may win this race.
+  try { await fs.promises.mkdir(parent); }
+  catch (error) { if (error.code !== 'EEXIST') throw error; }
+  entry = await fs.promises.lstat(parent);
+ }
+ if (!entry.isDirectory() || entry.isSymbolicLink()) throw Error(`Setup parent is not a real directory: ${parent}`);
+}
 async function download(d, signal, fetcher) {
  const temp = d.destination + '.' + randomUUID() + '.tmp'; let owned = false, response;
  const controller = new AbortController(); const cancel = () => controller.abort(); signal?.addEventListener('abort',cancel,{once:true}); const timer = setTimeout(cancel, 3600000);
@@ -51,6 +69,10 @@ export async function executeReferencePlan(plan,{approved=false,signal,onProgres
  if (!approved || !branded.has(plan)) throw Error('Approved original plan required');
  aborted(signal); let owned = false;
  try {
+  if (plan.summary.createParentIfMissing) {
+   await ensureProposalParent(plan.summary.createParentIfMissing, signal);
+   aborted(signal);
+  }
   await fs.promises.mkdir(plan.directory); owned = true;
   await fs.promises.mkdir(path.join(plan.directory,'models'));
   if (plan.kind === 'stt') { await fs.promises.writeFile(path.join(plan.directory,'package.json'),JSON.stringify({name:'pi-voice-bridge-stt-runtime',version:'0.0.0',private:true,license:'MIT',dependencies:packages},null,2),{flag:'wx'}); await fs.promises.writeFile(path.join(plan.directory,'.npmrc-setup'),'registry=https://registry.npmjs.org\n',{flag:'wx'}); }

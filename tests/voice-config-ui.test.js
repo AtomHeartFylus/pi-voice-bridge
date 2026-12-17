@@ -1,7 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { createHash } from 'node:crypto';
 import { openVoiceConfig, LABELS } from '../spike/voice-config-ui.mjs';
-import { resolveVoiceSettings } from '../spike/voice-settings.mjs';
+import { createVoiceSettingsStore, resolveVoiceSettings } from '../spike/voice-settings.mjs';
+import { createReferencePlan, executeReferencePlan } from '../spike/voice-setup.mjs';
 const resolvePatch=(initial,patch,env={})=>{const stored=structuredClone(initial);for(const [key,value] of Object.entries(patch)){if(value===null) delete stored[key];else stored[key]=value;}return resolveVoiceSettings({stored,env});};
 
 test('existing STT is saved only after consent and static validation', async () => {
@@ -89,6 +94,123 @@ async function run(answers, overrides = {}) {
  if(!overrides.allowErrors) assert.equal(notices.some(([,level])=>level==='error'),false,`Unexpected UI error: ${JSON.stringify(notices)}`);
  return {events,notices,dialogs,result};
 }
+async function referenceFixture(t) {
+ const agent = await fs.mkdtemp(path.join(os.tmpdir(), 'voice-reference-proposals-'));
+ t.after(() => fs.rm(agent,{recursive:true,force:true}));
+ const file = path.join(agent, 'isolated-settings.json');
+ const parent = path.join(agent, 'voice-bridge');
+ const stt = path.join(parent, 'stt-runtime'), tts = path.join(parent, 'kokoro');
+ const store = createVoiceSettingsStore({file});
+ const initial = {autoSend:true, finalReaderEnabled:false, sttRuntime:path.join(agent,'old-stt'), kokoroDir:path.join(agent,'old-tts')};
+ store.update(initial);
+ const original = await fs.readFile(file);
+ const planned = [], effects = [];
+ const data = Buffer.from('fake model');
+ const pin = {size:data.length, sha256:createHash('sha256').update(data).digest('hex')};
+ const callbacks = {file, initial,
+  planReference: request => {
+   const plan = createReferencePlan({...request,platform:'win32',arch:'x64'});
+   planned.push(plan); return plan;
+  },
+  executeReference: (plan, options) => executeReferencePlan(plan, options, {
+   runCommand: async () => { effects.push(`command:${plan.kind}`); },
+   fetch: async () => { effects.push(`download:${plan.kind}`); return {ok:true,body:[data]}; },
+   pins:[pin,pin],
+  }),
+  validate: async () => ({ok:true}),
+  save: patch => store.update(patch),
+ };
+ return {agent, file, parent, stt, tts, store, initial, original, planned, effects, callbacks, data};
+}
+const bothProposals = [LABELS.both,LABELS.install,'',process.execPath,LABELS.sttEnglish,LABELS.install,'',process.execPath,LABELS.english];
+
+for (const stop of ['open', 'review', 'decline', 'approve']) test(`ON3 both reference proposals: ${stop}`, async t => {
+ const f = await referenceFixture(t);
+ const untouched = async () => {
+  assert.deepEqual(await fs.readdir(f.agent),[path.basename(f.file)]);
+  assert.deepEqual(await fs.readFile(f.file),f.original);
+  assert.deepEqual(f.effects,[]);
+ };
+ const r = await run(stop==='open' ? [undefined] : [...bothProposals,stop==='approve'], {
+  callbacks:f.callbacks,
+  review:async () => { await untouched(); return stop==='review' ? 'Cancel' : 'Continue'; },
+  dialog:async (type,args,_index,answers) => {
+   if (args[0]==='Voice modes' || type==='confirm') await untouched();
+   if (type==='input' && args[0].includes('new absolute directory')) {
+    const kind = args[0].startsWith('stt') ? 'stt' : 'tts';
+    assert.deepEqual(args.slice(0,2),[`${kind} new absolute directory — leave blank to use:\n${f[kind]}`,f[kind]]);
+   }
+   return answers.shift();
+  },
+ });
+ if (stop==='open') { await untouched(); assert.equal(f.planned.length,0); return; }
+ assert.deepEqual(r.dialogs.filter(([type,title])=>type==='input' && title.includes('new absolute directory')).map(([,,placeholder])=>placeholder),[f.stt,f.tts]);
+ assert.deepEqual(f.planned.map(p=>p.directory),[f.stt,f.tts]);
+ assert.equal(f.planned[0].patch.sttModels,path.join(f.stt,'models'));
+ if (stop!=='approve') { await untouched(); return; }
+ assert.deepEqual((await fs.readdir(f.parent)).sort(),['kokoro','stt-runtime']);
+ for (const plan of f.planned) for (const model of plan.downloads) assert.deepEqual(await fs.readFile(model.destination),f.data);
+ assert.deepEqual(f.store.read(), {...f.initial, sttRuntime:f.stt, sttModels:path.join(f.stt,'models'), kokoroDir:f.tts,
+  python:path.join(f.tts,'venv-py313','Scripts','python.exe'), sttEnabled:true, ttsEnabled:true,
+  sttOptions:{language:'en'},ttsOptions:{language:'en-us',voice:'af_heart'}});
+});
+
+for (const kind of ['stt','tts']) test(`ON3 plan creates only the absent shared parent and only after approval (${kind} first)`, async t => {
+ const f = await referenceFixture(t);
+ const request = {kind,directory:f[kind],npmCli:process.execPath,python:process.execPath,settingsFile:f.file};
+ const plan = f.callbacks.planReference(request);
+ await assert.rejects(f.callbacks.executeReference(plan,{approved:false}),/Approved original plan required/);
+ const signal = AbortSignal.abort();
+ await assert.rejects(f.callbacks.executeReference(plan,{approved:true,signal}),/aborted/i);
+ await assert.rejects(fs.lstat(f.parent),{code:'ENOENT'});
+ assert.deepEqual(f.effects,[]);
+ await f.callbacks.executeReference(plan,{approved:true});
+ assert.deepEqual(await fs.readdir(f.parent),[path.basename(f[kind])]);
+ assert.deepEqual(await fs.readFile(plan.downloads[0].destination),f.data);
+ assert.deepEqual(await fs.readFile(f.file),f.original);
+});
+
+for (const kind of ['stt','tts']) test(`ON3 ${kind} rejects an existing proposed root without overwriting it`, async t => {
+ const f = await referenceFixture(t);
+ const answers = kind==='stt' ? [LABELS.stt,LABELS.install,'',process.execPath,LABELS.clear] : [LABELS.tts,LABELS.backendOnly,LABELS.install,'',process.execPath,LABELS.clear];
+ const r = await run([...answers,true],{callbacks:f.callbacks,allowErrors:true,dialog:async (type,_args,_index,pending) => {
+  if (type==='confirm') {
+   // Occupy the slot only after the plan has been reviewed.
+   await fs.mkdir(f.parent); await fs.mkdir(f[kind]); await fs.writeFile(path.join(f[kind],'keep.txt'),'unchanged');
+  }
+  return pending.shift();
+ }});
+ assert.equal(f.planned[0]?.directory,f[kind]);
+ assert.ok(r.notices.some(([message,level])=>level==='error' && message.includes('EEXIST')),JSON.stringify(r.notices));
+ assert.deepEqual(await fs.readdir(f[kind]),['keep.txt']);
+ assert.equal(await fs.readFile(path.join(f[kind],'keep.txt'),'utf8'),'unchanged');
+ assert.deepEqual(await fs.readFile(f.file),f.original);
+ assert.deepEqual(f.effects,[]);
+});
+
+for (const mode of ['explicit', 'missing manual parent', 'linked proposal parent']) test(`ON3 ${mode}`, async t => {
+ const f = await referenceFixture(t);
+ const target = mode==='explicit' ? path.join(f.agent,'chosen-root') : mode==='missing manual parent' ? path.join(f.agent,'not-created','chosen-root') : '';
+ const other = path.join(f.agent,'other');
+ if (mode==='linked proposal parent') {
+  await fs.mkdir(other);
+  await fs.symlink(other,f.parent,process.platform==='win32'?'junction':'dir');
+ }
+ const r = await run([LABELS.stt,LABELS.install,target,process.execPath,LABELS.clear,true],{callbacks:f.callbacks,allowErrors:mode!=='explicit'});
+ if (mode==='explicit') {
+  assert.equal(f.store.read().sttRuntime,target);
+  assert.deepEqual(await fs.readFile(f.planned[0].downloads[0].destination),f.data);
+  await assert.rejects(fs.lstat(f.parent),{code:'ENOENT'});
+ } else {
+  assert.equal(f.planned[0]?.directory,target || f.stt);
+  assert.ok(r.notices.some(([message,level])=>level==='error' && (mode==='linked proposal parent' ? /not a real directory/i.test(message) : message.includes('ENOENT'))),JSON.stringify(r.notices));
+  assert.deepEqual(await fs.readFile(f.file),f.original);
+  assert.deepEqual(f.effects,[]);
+  if (mode==='linked proposal parent') assert.deepEqual(await fs.readdir(other),[]);
+  else await assert.rejects(fs.lstat(path.dirname(target)),{code:'ENOENT'});
+ }
+});
+
 for (const [name, inputs] of Object.entries(paths)) {
  test(`${name}: success and cancellation at every dialog`, async ()=>{
   const success=await run([...inputs,true]);
@@ -378,14 +500,19 @@ test('backend switch requires explicit JSON decisions, not Keep', async () => {
  assert.equal(decisions.length,2); assert.ok(decisions.every(d=>!d[2].includes(LABELS.keep)));
 });
 
-test('same reference paths stay inherited and install destinations are never prefilled', async () => {
- const initial={sttRuntime:'/runtime',sttModels:'/models',sttOptions:{language:'en'}};
+test('same reference paths stay inherited; install placeholders do not reuse saved paths or override typed paths', async () => {
+ const file=path.resolve('fixture-agent','voice-settings.json');
+ const initial={sttRuntime:'/runtime',sttModels:'/models',sttOptions:{language:'en'},kokoroDir:'/old-kokoro'};
  const kept=await run([LABELS.stt,LABELS.existing,'','',LABELS.keep,true],{callbacks:{initial}});
  assert.deepEqual(kept.result,{sttEnabled:true,ttsEnabled:false,sttAdapter:null});
- const installed=await run([...paths.install,true],{callbacks:{initial:{...initial,kokoroDir:'/old-kokoro'}}});
+ const requested=[];
+ const installed=await run([...paths.install,true],{callbacks:{file,initial,planReference:request=>{
+  requested.push(request); return {...request,patch:{},summary:{}};
+ }}});
  assert.equal(installed.events.at(-1),'save');
  const destinations=installed.dialogs.filter(d=>d[0]==='input' && /new absolute directory/.test(d[1]));
- assert.equal(destinations.length,2); assert.ok(destinations.every(d=>d[2]===''));
+ assert.deepEqual(destinations.map(d=>d[2]),['stt-runtime','kokoro'].map(leaf=>path.join(path.dirname(file),'voice-bridge',leaf)));
+ assert.deepEqual(requested,[{kind:'stt',directory:'/stt',npmCli:'/npm.js'},{kind:'tts',directory:'/tts',python:'/python'}]);
 });
 
 test('explicitly entered current paths can be pinned while blank paths keep inheritance', async () => {
