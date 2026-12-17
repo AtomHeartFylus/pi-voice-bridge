@@ -49,14 +49,14 @@ class SpeakTests(unittest.TestCase):
             'fixture': 'fixture', 'node': 'Node', 'stdout': 'standard out',
             'parser': 'parser', 'suite': 'suite', 'backend': 'backend', 'python': 'Python',
             'acknowledgement': 'acknowledgement', 'loader': 'loader',
-            'voicebridge': 'Voice Bridge', 'agents': 'agents', 'vault': 'vault',
+            'voicebridge': 'Voice Bridge', 'agents': 'agents', 'vault': 'vault', 'pipeline': 'pipeline',
         }
         self.assertEqual(set(data['entries']), set(spoken_forms))
         for term, entry in data['entries'].items():
             with self.subTest(term=term):
                 self.assertEqual(set(entry), {'phonemes', 'status', 'provenance'})
                 if term in {'fixture', 'node', 'stdout', 'parser', 'suite', 'backend', 'python',
-                            'acknowledgement', 'loader', 'voicebridge', 'agents', 'vault'}:
+                            'acknowledgement', 'loader', 'voicebridge', 'agents', 'vault', 'pipeline'}:
                     self.assertEqual(entry['status'], 'candidate')
                 provenance = entry['provenance']
                 self.assertIsInstance(provenance, dict)
@@ -69,8 +69,8 @@ class SpeakTests(unittest.TestCase):
 
     def test_shipped_lexicon_is_used_case_insensitively_without_mutating_text(self):
         lex = self.m.load_lexicon()
-        self.assertEqual(set(lex), {'file', 'json', '\\', 'packaging', 'setup', 'cache', 'github', 'roadmap', 'bug', 'installation', 'steering', 'voice', 'repository', 'lock file', 'lockfile', 'manifest', 'fixture', 'node', 'stdout', 'parser', 'suite', 'backend', 'python', 'acknowledgement', 'loader', 'voicebridge', 'agents', 'vault'})
-        text = 'FILE JSON \\ PACKAGING Setup CACHE GitHub ROADMAP Bug Installation STEERING VOICE Repository LOCK FILE Lockfile Manifest FiXtUrE Node STDOUT Parser SUITE Backend Python Acknowledgement LOADER VoiceBridge AGENTS.md VaUlT pi-voice-bridge'
+        self.assertEqual(set(lex), {'file', 'json', '\\', 'packaging', 'setup', 'cache', 'github', 'roadmap', 'bug', 'installation', 'steering', 'voice', 'repository', 'lock file', 'lockfile', 'manifest', 'fixture', 'node', 'stdout', 'parser', 'suite', 'backend', 'python', 'acknowledgement', 'loader', 'voicebridge', 'agents', 'vault', 'pipeline'})
+        text = 'FILE JSON \\ PACKAGING Setup CACHE GitHub ROADMAP Bug Installation STEERING VOICE Repository LOCK FILE Lockfile Manifest FiXtUrE Node STDOUT Parser SUITE Backend Python Acknowledgement LOADER VoiceBridge AGENTS.md VaUlT PiPeLiNe pi-voice-bridge'
         original = text
         class Tokenizer:
             vocab = set(''.join(lex.values()) + ' ')
@@ -123,13 +123,13 @@ class SpeakTests(unittest.TestCase):
         spec.loader.exec_module(helper)
         vocab = set('Z ' + ''.join(lex.values()))
         native = lambda value: ' ' if value.isspace() else 'Z'
-        text = 'VOICE, repository; lock file, LOCKFILE e manifest; FiXtUrE Node STDOUT Parser SUITE Backend Python Acknowledgement LOADER VoiceBridge AGENTS.md VaUlT in pi-voice-bridge.'
+        text = 'VOICE, repository; lock file, LOCKFILE e manifest; FiXtUrE Node STDOUT Parser SUITE Backend Python Acknowledgement LOADER VoiceBridge AGENTS.md VaUlT PiPeLiNe in pi-voice-bridge.'
         original = text
         _, parts = helper.prepare(text, native, vocab, lex)
         self.assertEqual(text, original)
         self.assertEqual(''.join(part['raw'] for part in parts), original)
         selected = [part for part in parts if part['kind'] == 'override']
-        self.assertEqual([part['raw'] for part in selected], ['VOICE', 'repository', 'lock file', 'LOCKFILE', 'manifest', 'FiXtUrE', 'Node', 'STDOUT', 'Parser', 'SUITE', 'Backend', 'Python', 'Acknowledgement', 'LOADER', 'VoiceBridge', 'AGENTS', 'VaUlT', 'voice'])
+        self.assertEqual([part['raw'] for part in selected], ['VOICE', 'repository', 'lock file', 'LOCKFILE', 'manifest', 'FiXtUrE', 'Node', 'STDOUT', 'Parser', 'SUITE', 'Backend', 'Python', 'Acknowledgement', 'LOADER', 'VoiceBridge', 'AGENTS', 'VaUlT', 'PiPeLiNe', 'voice'])
         for part in selected:
             self.assertEqual(text[part['start']:part['end']], part['raw'])
             self.assertEqual(part['phonemes'], lex[part['raw'].lower()])
@@ -146,7 +146,7 @@ class SpeakTests(unittest.TestCase):
         vocab = set('Z ' + ''.join(lex.values()))
         native = lambda value: ' ' if value.isspace() else 'Z'
         for term in ('fixture', 'node', 'stdout', 'parser', 'suite', 'backend', 'python',
-                     'acknowledgement', 'loader', 'voicebridge', 'agents', 'vault'):
+                     'acknowledgement', 'loader', 'voicebridge', 'agents', 'vault', 'pipeline'):
             with self.subTest(term=term):
                 text = f'x{term} {term}x _{term} {term}_ é{term} {term}é'
                 _, parts = helper.prepare(text, native, vocab, lex)

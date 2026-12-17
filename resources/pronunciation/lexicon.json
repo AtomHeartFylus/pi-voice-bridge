@@ -257,6 +257,15 @@
         "text": "vault",
         "language": "en-us"
       }
+    },
+    "pipeline": {
+      "phonemes": "pˈaɪplaɪn",
+      "status": "candidate",
+      "provenance": {
+        "kind": "say",
+        "text": "pipeline",
+        "language": "en-us"
+      }
     }
   }
 }

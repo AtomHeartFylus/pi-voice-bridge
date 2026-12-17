@@ -51,8 +51,9 @@ the second segment; that probe is not part of the tracked gate.
 
 The tracked lexicon tests construct a mock vocabulary from the lexicon itself.
 They verify matching and text preservation, not compatibility with an independent
-reference tokenizer vocabulary. The audit separately checked all 28 entries
-against the reviewed reference vocabulary and found no unsupported characters.
+reference tokenizer vocabulary. The 0.1.4 audit separately checked all 28 entries
+then present against the reviewed reference vocabulary and found no unsupported
+characters. The later `pipeline` entry has not been checked against that vocabulary.
 
 Design an independent, reproducible vocabulary check without adding an engine
 installation or download to the ordinary gate. Review fixture provenance and

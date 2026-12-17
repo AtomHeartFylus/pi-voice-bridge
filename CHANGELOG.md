@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Add `pipeline` to the reference Italian Kokoro lexicon (29 entries). Like the
+  other entries it is a candidate, not a listening-approved pronunciation.
+
 ## 0.1.4
 
 - Accept LF and Windows CRLF speech-protocol frame terminators, including split
