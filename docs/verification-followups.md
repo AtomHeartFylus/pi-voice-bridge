@@ -1,25 +1,22 @@
 # Verification follow-ups
 
-These open items come from the 0.1.4 release audit. They are planning notes, not
-implemented behavior, release blockers or permission to run engines or audio.
-The current non-audio gate does not establish physical audibility.
+This record tracks open items and regression coverage from the 0.1.4 release
+audit. It is not a list of release blockers or permission to run engines or
+audio. The non-audio gate does not establish physical audibility.
 
 ## Real Python emission into the Node speech decoder
 
-Tracked Node fixtures exercise LF, CRLF and fragmented terminators, but emit
-handwritten wire data. Python tests that inject an event collector do not exercise
-stdout serialization. Separate passing suites do not cover their composition.
-An independent, hardware-free audit probe exercised the real Python `run` /
-`emit` / `print` path into `startSpeechSegments`: the old decoder rejected its
-Windows CRLF frames, while the patched decoder acknowledged all three segments.
-That probe is not part of the tracked regression gate.
+The [composition regression](../tests/test_speech_composition.py) runs in
+Python discovery. Node starts a real Python child and passes multilingual
+segments over stdin. The shipped Python `run` / `emit` / `print` path writes
+to a pipe consumed by `startSpeechSegments`, including Windows CRLF framing.
+Only engine construction, synthesis and playback are simulated.
 
-Add a reproducible hardware-free composition regression using the real Python
-stdout path and Node decoder on the qualified Windows toolchain. Substitute only
-runtime construction, synthesis and playback behind that boundary; do not mock
-away serialization, process transport or decoding. Preserve ordering, progress,
-negative controls and actual child-closure assertions. Do not require private
-fixtures, installed speech engines, inference or audio.
+The test checks the exact frames and progress for three successful segments
+and for a playback failure at each of the three positions. Only earlier
+segments are acknowledged on failure. Neither a terminal frame nor process exit may
+release the speech slot before child close. Handwritten decoder fixtures
+remain useful for controlled fragmentation and malformed inputs.
 
 ## Batch whitespace before an LF terminator
 
