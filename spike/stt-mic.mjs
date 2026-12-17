@@ -3,7 +3,7 @@ import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { loadSttBackend, validateSttResult } from './stt-backend.mjs';
 const warm = loadSttBackend;
-import { vadGate } from './stt-core.mjs';
+import { startSttTiming, vadGate } from './stt-core.mjs';
 import { runtimeRequire } from './runtime-config.mjs';
 
 
@@ -40,9 +40,11 @@ export function manualSoftMs(maxSeconds, manualMs = Infinity) {
   return Math.max(0, Math.min(manualMs, maxSeconds * 1000));
 }
 
-export async function runTrial({ warm, confirm, open, speech, output, emergency, signal = new AbortController().signal, watchdogMs = CAPTURE_TIMEOUT_MS, captureMs = CAPTURE_MS, watchdogRef = false, manual, onRecording = () => {}, onStopping = () => {}, onProcessing = () => {}, manualMs, hardGraceMs = MANUAL_GRACE_MS }) {
+export async function runTrial({ warm, confirm, open, speech, output, emergency, signal = new AbortController().signal, watchdogMs = CAPTURE_TIMEOUT_MS, captureMs = CAPTURE_MS, watchdogRef = false, manual, onRecording = () => {}, onStopping = () => {}, onProcessing = () => {}, manualMs, hardGraceMs = MANUAL_GRACE_MS, onTiming, timingNow }) {
+  const prepared = startSttTiming('capture-prepare', onTiming, timingNow);
   const models = await warm();
   try {
+    prepared?.();
     if (signal.aborted || !await confirm(signal) || signal.aborted || manual?.finished) return 'cancelled';
     let recorder, recording, failure = false, count = 0, badChunk = false, timedOut = false, captureTimer, hardTimer, capped = false, hardDeadline;
     const maxSeconds = manual?.maxSeconds;
@@ -125,7 +127,7 @@ export async function runTrial({ warm, confirm, open, speech, output, emergency,
 }
 
 // The port follows Node's process IPC interface; injection keeps protocol tests hardware-free.
-export async function manualIpcTrial({ port, warm, open, speech, emergency, watchdogMs, manualMs, hardGraceMs, startCue }) {
+export async function manualIpcTrial({ port, warm, open, speech, emergency, watchdogMs, manualMs, hardGraceMs, startCue, onTiming, timingNow }) {
   if (!port.connected || typeof port.send !== 'function') throw new Error('IPC required');
   const controller = new AbortController(), manual = createManualControl();
   let state = 'warming', acceptRecord, output, failed = false, recordingSent, warningSent;
@@ -147,7 +149,7 @@ export async function manualIpcTrial({ port, warm, open, speech, emergency, watc
   port.on('message', receive);
   port.once('disconnect', fail);
   try {
-    const outcome = await runTrial({ warm, open, speech, emergency, watchdogMs, manualMs, hardGraceMs, manual, signal: controller.signal, watchdogRef: true,
+    const outcome = await runTrial({ warm, open, speech, emergency, watchdogMs, manualMs, hardGraceMs, manual, signal: controller.signal, watchdogRef: true, onTiming, timingNow,
       confirm: () => new Promise(resolve => {
         acceptRecord = resolve;
         if (failed) return resolve(false);

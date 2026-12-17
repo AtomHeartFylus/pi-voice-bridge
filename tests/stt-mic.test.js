@@ -39,6 +39,30 @@ test('manual finish after recording ACK stops and closes before ASR', async () =
   await runTrial(f.deps);
   assert.deepEqual(f.events, ['warm', 'confirm', 'open', 'start', 'recording', 'stop', 'close', 'vad', 'asr', '"hello"', 'dispose']);
 });
+test('timing is inert by default and cannot disrupt capture, disposal or a failed warmup', async () => {
+  const { runTrial } = await load();
+  for (const mode of ['disabled', 'sink', 'clock', 'backwards', 'invalid', 'warm']) {
+    const f = fixture({ cancel: true });
+    let calls = 0, emitted = 0;
+    f.deps.timingNow = () => {
+      calls++;
+      if (mode === 'clock') throw Error('clock failed');
+      if (mode === 'invalid') return NaN;
+      return mode === 'backwards' ? 100 - calls : calls;
+    };
+    if (mode !== 'disabled') f.deps.onTiming = () => { emitted++; throw Error('observer failed'); };
+    if (mode === 'warm') {
+      f.deps.warm = async () => { throw Error('warm failed'); };
+      await assert.rejects(runTrial(f.deps), /warm failed/);
+      assert.deepEqual(f.events, []);
+    } else {
+      assert.equal(await runTrial(f.deps), 'cancelled');
+      assert.deepEqual(f.events, ['warm', 'confirm', 'dispose']);
+    }
+    if (mode === 'disabled') assert.equal(calls, 0);
+    assert.equal(emitted, mode === 'sink' ? 1 : 0, mode);
+  }
+});
 test('warm, consent, capture, close, then process', async () => {
   const { runTrial } = await load(); const f = fixture(); await runTrial(f.deps);
   assert.deepEqual(f.events, ['warm', 'confirm', 'open', 'start', 'stop', 'close', 'vad', 'asr', '"hello"', 'dispose']);

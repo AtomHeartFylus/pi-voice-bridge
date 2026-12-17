@@ -1,12 +1,13 @@
 import { pathToFileURL } from 'node:url';
 import { parseBackendEnv, validateBackend } from './backend-config.mjs';
 
-export async function loadSttBackend({ adapter = process.env.PI_VOICE_STT_ADAPTER, optionsJson = process.env.PI_VOICE_STT_OPTIONS } = {}) {
+export async function loadSttBackend({ adapter = process.env.PI_VOICE_STT_ADAPTER, optionsJson = process.env.PI_VOICE_STT_OPTIONS, onTiming, timingNow } = {}) {
   const options = optionsJson === undefined ? {} : parseBackendEnv('sttOptions', optionsJson);
   if (adapter !== undefined) validateBackend('sttAdapter', adapter);
   const module = adapter === undefined ? await import('./stt-reference.mjs') : await import(pathToFileURL(adapter).href);
   if (typeof module.createSttBackend !== 'function') throw new Error('invalid STT factory');
-  const backend = await module.createSttBackend({ options });
+  // Instrumentation is local to the reference implementation, never part of adapter options.
+  const backend = await module.createSttBackend(adapter === undefined ? { options, onTiming, timingNow } : { options });
   if (!backend || typeof backend.transcribe !== 'function' || typeof backend.dispose !== 'function') {
     if (typeof backend?.dispose === 'function') await backend.dispose();
     throw new Error('invalid STT backend');

@@ -11,6 +11,7 @@ import math
 import os
 from pathlib import Path
 import sys
+import time
 import unicodedata
 import wave
 
@@ -233,7 +234,30 @@ def emit(event):
     print(json.dumps(event, separators=(',', ':')), flush=True)
 
 
-def run(stream, synth_only=False, runtime_fn=runtime, synth_fn=synthesize, player=play, emit_fn=emit):
+def run(stream, synth_only=False, runtime_fn=runtime, synth_fn=synthesize, player=play, emit_fn=emit,
+        *, clock_fn=time.perf_counter, duration_sink=None):
+    # Timing is injection-only; failures must not affect synthesis or playback.
+    def sample():
+        if synth_only or clock_fn is None or duration_sink is None:
+            return None
+        try:
+            return clock_fn()
+        except Exception:
+            return None
+
+    def play_timed(wav, started):
+        ended = sample() if started is not None else None
+        try:
+            player(wav)
+        finally:
+            if ended is not None:
+                try:
+                    duration_ms = (ended - started) * 1000
+                    if math.isfinite(duration_ms) and duration_ms >= 0:
+                        duration_sink('synthesisToPlayerMs', duration_ms)
+                except Exception:
+                    pass
+
     try:
         request = read_request(stream)
         # Configured injections receive these keyword arguments; legacy calls receive none.
@@ -256,10 +280,11 @@ def run(stream, synth_only=False, runtime_fn=runtime, synth_fn=synthesize, playe
                 engine = start_runtime()
             for index, text in enumerate(texts):
                 with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                    started = sample()
                     audio, rate = synth_fn(engine, text, **kwargs)
                     wav, _ = encode_wav(audio, rate)
                 emit_fn({'type': 'speaking', 'index': index})
-                player(wav)
+                play_timed(wav, started)
                 emit_fn({'type': 'segment-done', 'index': index})
             emit_fn({'type': 'done'})
             return 0
@@ -270,13 +295,14 @@ def run(stream, synth_only=False, runtime_fn=runtime, synth_fn=synthesize, playe
         # Third-party Python diagnostics must never enter the metadata protocol.
         with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
             engine = start_runtime()
+            started = sample()
             audio, rate = synth_fn(engine, text, **kwargs)
             wav, frames = encode_wav(audio, rate)
         if synth_only:
             emit_fn({'type': 'validated', 'sampleRate': RATE, 'frames': frames})
         else:
             emit_fn({'type': 'speaking'})
-            player(wav)
+            play_timed(wav, started)
             emit_fn({'type': 'done'})
         return 0
     except Exception:

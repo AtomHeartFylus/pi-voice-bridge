@@ -1,6 +1,7 @@
 import importlib.util
 import io
 import json
+import math
 import pathlib
 import subprocess
 import sys
@@ -85,6 +86,85 @@ class SpeakTests(unittest.TestCase):
         self.assertEqual(rate, 24000)
         for value in lex.values():
             self.assertIn(value, phonemes)
+
+    def test_injected_timing_single_and_batch(self):
+        for data, expected in ((b'{"text":"one"}', [60]),
+                               (b'{"segments":["one","two"]}', [60, 60])):
+            with self.subTest(data=data):
+                now, events, metrics, order = [0], [], [], []
+                def runtime():
+                    now[0] += 1000
+                    return object()
+                def synth(engine, text):
+                    now[0] += 10
+                    return [0.25], 24000
+                encode = self.m.encode_wav
+                def encoding(audio, rate):
+                    now[0] += 20
+                    return encode(audio, rate)
+                def emit(event):
+                    events.append(event)
+                    if event['type'] == 'speaking':
+                        now[0] += 30
+                def player(wav):
+                    order.append('player')
+                    now[0] += 500
+                def sink(name, value):
+                    order.append('sink')
+                    metrics.append((name, value))
+                with mock.patch.object(self.m, 'encode_wav', side_effect=encoding):
+                    rc = self.m.run(io.BytesIO(data), runtime_fn=runtime, synth_fn=synth,
+                        player=player, emit_fn=emit, clock_fn=lambda: now[0] / 1000,
+                        duration_sink=sink)
+                self.assertEqual(rc, 0)
+                self.assertEqual([name for name, value in metrics], ['synthesisToPlayerMs'] * len(expected))
+                for (_, value), milliseconds in zip(metrics, expected):
+                    self.assertAlmostEqual(value, milliseconds)
+                self.assertEqual(order, ['player', 'sink'] * len(expected))
+                self.assertEqual(events[-1], {'type': 'done'})
+
+    def test_invalid_clock_samples_do_not_publish_durations(self):
+        for start, end in [(3, 1), (0, math.nan), (0, math.inf), (-1e308, 1e308)]:
+            times, metrics = iter([start, end]), []
+            rc = self.m.run(io.BytesIO(b'{"text":"ok"}'), runtime_fn=object,
+                synth_fn=lambda *args: ([0.25], 24000), player=lambda wav: None,
+                emit_fn=lambda event: None, clock_fn=lambda: next(times),
+                duration_sink=lambda *args: metrics.append(args))
+            self.assertEqual(rc, 0)
+            self.assertEqual(metrics, [])
+
+    def test_timing_failures_do_not_change_results(self):
+        def fail(*args):
+            raise RuntimeError('private')
+        for failure in ('clock_start', 'clock_end', 'sink', 'player', 'synth', 'speaking', 'encoding', 'synth_only'):
+            with self.subTest(failure=failure):
+                events, metrics, calls, ticks = [], [], [], [0]
+                def clock():
+                    ticks[0] += 1
+                    if failure == 'clock_start' or (failure == 'clock_end' and ticks[0] == 2):
+                        fail()
+                    return ticks[0]
+                def synth(engine, text):
+                    if failure == 'synth': fail()
+                    return ([0] if failure == 'encoding' else [0.25]), 24000
+                def emit(event):
+                    if failure == 'speaking' and event['type'] == 'speaking': fail()
+                    events.append(event)
+                def player(wav):
+                    calls.append('player')
+                    if failure == 'player': fail()
+                def sink(name, value):
+                    if failure == 'sink': fail()
+                    metrics.append((name, value))
+                rc = self.m.run(io.BytesIO(b'{"text":"private"}'), failure == 'synth_only',
+                    runtime_fn=lambda: object(), synth_fn=synth, player=player, emit_fn=emit,
+                    clock_fn=clock, duration_sink=sink)
+                self.assertEqual(rc, 1 if failure in ('player', 'synth', 'speaking', 'encoding') else 0)
+                self.assertEqual(events[-1]['type'], 'error' if rc else ('validated' if failure == 'synth_only' else 'done'))
+                self.assertEqual(bool(metrics), failure == 'player')
+                self.assertEqual(bool(calls), failure not in ('synth', 'speaking', 'encoding', 'synth_only'))
+                if failure == 'synth_only': self.assertEqual(ticks[0], 0)
+                self.assertNotIn('private', repr(events))
 
     def test_batch_sequence_and_failure(self):
         events, calls = [], []

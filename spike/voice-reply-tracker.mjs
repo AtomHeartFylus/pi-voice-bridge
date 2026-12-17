@@ -23,20 +23,20 @@ export function createVoiceReplyTracker({ onReply, now = Date.now, ttlMs = 5000 
     const current = scope(ctx, idle);
     return !!current && current.session === saved.session && (!leaf || current.leaf === saved.leaf);
   };
-  const begin = (text, ctx, source, saved) => {
+  const begin = (text, ctx, source, saved, f6At, submittedAt) => {
     const current = scope(ctx);
     const timestamp = now();
     if (!validText(text) || !current || (saved && (saved.session !== current.session || saved.leaf !== current.leaf)) || !Number.isFinite(timestamp) || !Number.isFinite(ttlMs) || ttlMs <= 0) { invalidate(); return false; }
-    state = { phase: 'pending', text, source, ...current, deadline: timestamp + ttlMs };
+    state = { phase: 'pending', text, source, f6At, submittedAt, ...current, deadline: timestamp + ttlMs };
     return true;
   };
   return {
     invalidate,
-    markDraft(text, ctx) {
+    markDraft(text, ctx, f6At) {
       invalidate();
       const current = scope(ctx);
       if (!current || !validText(text)) return false;
-      draft = { text, ...current }; return true;
+      draft = { text, f6At, ...current }; return true;
     },
     editDraft(beforeText, afterText, ctx) {
       if (!draft || !matches(ctx, draft, true, true) || beforeText !== draft.text || !validText(afterText)) { invalidate(); return false; }
@@ -50,16 +50,16 @@ export function createVoiceReplyTracker({ onReply, now = Date.now, ttlMs = 5000 
       } catch {}
       invalidate(); return undefined;
     },
-    submitDraft(text, ctx) {
+    submitDraft(text, ctx, submittedAt) {
       try {
         if (!draft || !matches(ctx, draft, true, true) || ctx.ui.getEditorText() !== draft.text || text !== draft.text.trim()) { invalidate(); return false; }
       } catch { invalidate(); return false; }
       const saved = draft;
-      const accepted = begin(text, ctx, 'interactive', saved);
+      const accepted = begin(text, ctx, 'interactive', saved, saved.f6At, submittedAt);
       if (accepted) draft = undefined;
       return accepted;
     },
-    armAuto(text, ctx) { invalidate(); return begin(text, ctx, 'extension'); },
+    armAuto(text, ctx, f6At, submittedAt) { invalidate(); return begin(text, ctx, 'extension', undefined, f6At, submittedAt); },
     input(event, ctx) {
       const current = state;
       const time = now();
@@ -106,8 +106,8 @@ export function createVoiceReplyTracker({ onReply, now = Date.now, ttlMs = 5000 
     },
     settled(event, ctx) {
       if (!state || state.phase !== 'candidate' || event?.type !== 'agent_settled' || event.aborted !== false || !matches(ctx, state, false, true)) { invalidate(); return false; }
-      const text = state.candidate;
-      invalidate(); onReply(text, ctx); return true;
+      const { candidate, f6At, submittedAt } = state;
+      invalidate(); onReply(candidate, ctx, f6At, submittedAt); return true;
     },
   };
 }
