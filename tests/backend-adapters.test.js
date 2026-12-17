@@ -12,6 +12,20 @@ test('STT boundary accepts complete multilingual transcripts and no speech only'
   for (const value of [null, {}, { kind: 'no-speech', text: '' }, { kind: 'transcript', text: 'hello', complete: false }, { kind: 'transcript', text: 'hello\u0000', complete: true }, { kind: 'transcript', text: '', complete: true }, { kind: 'transcript', text: 'hello', complete: true, aborted: true }]) assert.throws(() => validateSttResult(value));
 });
 
+test('custom factories receive only options, never reference timing hooks', async t => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'stt-timing-adapter-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const adapter = path.join(dir, 'custom.mjs');
+  await writeFile(adapter, `export async function createSttBackend(input) {
+    if (Object.keys(input).join() !== 'options' || Object.keys(input.options).length) throw Error('unexpected factory inputs');
+    return { async transcribe() {}, async dispose() {} };
+  }`);
+  let calls = 0;
+  const backend = await loadSttBackend({ adapter, optionsJson: '{}', onTiming: () => { calls++; }, timingNow: () => ++calls });
+  await backend.dispose();
+  assert.equal(calls, 0);
+});
+
 test('configured backend is used by capture and disposed', async () => {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'stt-adapter-'));
   try {

@@ -1,3 +1,20 @@
+// Internal, process-local timing only. Never put samples into adapter options or IPC.
+export function startSttTiming(stage, onTiming, timingNow = () => performance.now()) {
+  if (typeof onTiming !== 'function') return;
+  try {
+    const start = timingNow();
+    if (!Number.isFinite(start)) return;
+    return () => {
+      try {
+        const end = timingNow();
+        if (!Number.isFinite(end) || end < start || !Number.isFinite(end - start)) return;
+        const result = onTiming({ stage, durationMs: end - start });
+        result?.catch?.(() => {});
+      } catch {} // Observer/clock failure must not change capture or disposition.
+    };
+  } catch {}
+}
+
 // No native imports or capture operations are exposed here. Segment offsets are
 // samples, [startSample, endSample), per transcribe-cpp's public types.
 export async function vadGate(pcm, runVad, runAsr) {

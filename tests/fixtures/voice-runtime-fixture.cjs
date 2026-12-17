@@ -43,7 +43,11 @@ async function fixture(t, overrides = {}) {
     registerFlag: (name, spec) => { flags[name] = spec; },
     getFlag: name => Object.hasOwn(overrides, name) ? overrides[name] : ({ 'voice-control': 'on', 'voice-auto-send': 'on' })[name] ?? flags[name]?.default,
     on: (name, fn) => { events[name] = fn; }, registerShortcut: (name, spec) => { shortcuts[name] = spec.handler; }, registerCommand() {},
-    sendUserMessage: (text, options) => { submissions.push({ text, options }); if (settling || overrides.deferSubmission) delayed.push(text); else startVoice(text); },
+    sendUserMessage: (text, options) => {
+      submissions.push({ text, options });
+      if (overrides.submissionThrows) throw new Error('fixture submission failed');
+      if (settling || overrides.deferSubmission) delayed.push(text); else startVoice(text);
+    },
   };
   const speech = {
     busy: () => speechBusy,
@@ -53,7 +57,12 @@ async function fixture(t, overrides = {}) {
       if (typeof text !== 'string' || !text.trim() || text.length > 4096 || !text.isWellFormed() || /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/u.test(text)) throw Error('invalid single-text speech request');
       assert.equal(speechBusy, false); assert.ok(!children.some(child => child.recording && !child.closed), 'no speech into an owned microphone');
       speechBusy = true;
-      const job = { text, stops: 0, state: options.onState }; job.closed = new Promise(resolve => { job.close = () => { speechBusy = false; job.resolveStop?.(true); resolve({ ok: true }); }; }); speeches.push(job); return job;
+      const job = { text, stops: 0, state: options.onState, isClosed: false };
+      job.closed = new Promise(resolve => { job.close = (result = { ok: true }) => {
+        if (job.isClosed) return;
+        job.isClosed = true; speechBusy = false; job.resolveStop?.(true); resolve(result);
+      }; });
+      speeches.push(job); return job;
     },
     // Segmented wire: at most 16 nonempty segments of at most 512 UTF-16 units.
     // Progress acknowledges playback; the separate closed promise models actual child closure.
@@ -75,7 +84,7 @@ async function fixture(t, overrides = {}) {
     },
     stop: () => { if (!speechBusy) return Promise.resolve(true); const job = speeches.at(-1); if (!job) return foreignClosed.then(() => true); job.stops++; return new Promise(resolve => { job.resolveStop = resolve; }); },
   };
-  install(pi, { speech, scheduleSpeechBatch: overrides.scheduleSpeechBatch, createControlReceiver: async options => { receiverStarts++; receiver = options; if (overrides.receiverStartup) await overrides.receiverStartup; return { close: async () => { if (overrides.unconfirmedClose) throw new Error('close unconfirmed'); } }; }, spawn: () => {
+  install(pi, { speech, onTiming: overrides.onTiming, timingNow: overrides.timingNow, scheduleSpeechBatch: overrides.scheduleSpeechBatch, createControlReceiver: async options => { receiverStarts++; receiver = options; if (overrides.receiverStartup) await overrides.receiverStartup; return { close: async () => { if (overrides.unconfirmedClose) throw new Error('close unconfirmed'); } }; }, spawn: () => {
     const child = new EventEmitter(); child.connected = true; child.sent = []; child.send = message => { child.sent.push(message); }; child.kill = () => { child.killed = true; return true; };
     child.once('close', () => { child.closed = true; child.recording = false; }); children.push(child); return child;
   } });

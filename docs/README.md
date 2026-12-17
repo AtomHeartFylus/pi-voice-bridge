@@ -20,6 +20,7 @@ private historical evidence. Start with the project [README](../README.md).
 ## Development
 
 - [Repository instructions](../AGENTS.md): architecture, invariants and safe development workflow.
+- [Voice turn timing](voice-turn-timing.md): hardware-free measurement boundaries and comparison protocol.
 - [Developer tools](../scripts/README.md): distinguish static checks, test gates and optional native builders.
 - [Runtime and retained experiments](../spike/README.md): understand the mixed historical `spike/` directory without moving the shipped runtime.
 

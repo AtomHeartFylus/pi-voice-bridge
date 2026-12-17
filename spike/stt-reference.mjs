@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { createReadStream, realpathSync, statSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import path from 'node:path';
-import { validateModel, vadGate } from './stt-core.mjs';
+import { startSttTiming, validateModel, vadGate } from './stt-core.mjs';
 import { runtimeConfig } from './runtime-config.mjs';
 
 async function verifyFile(filename, size, expected) {
@@ -11,14 +11,17 @@ async function verifyFile(filename, size, expected) {
   for await (const chunk of createReadStream(filename)) hash.update(chunk);
   if (hash.digest('hex') !== expected) throw new Error('model hash mismatch');
 }
-export async function createSttBackend({ options }) {
+export async function createSttBackend({ options, onTiming, timingNow }) {
   if (Object.keys(options).some(key => key !== 'language') || (options.language !== undefined && (typeof options.language !== 'string' || !options.language.trim()))) throw new Error('invalid reference options');
   const language = options.language ?? 'it';
   const dir = runtimeConfig().models;
   const whisper = path.join(dir, 'whisper-medium-Q8_0.gguf');
   const silero = path.join(dir, 'silero-vad-v6.2-F32.gguf');
+  const verified = startSttTiming('model-verify', onTiming, timingNow);
   await verifyFile(whisper, 831538144, '09e6a65e7de377aa5b10bae24608bc6f8ca2ed04b3993ef10d4a02bcd9a82adf');
   await verifyFile(silero, 1241056, '0d871a800c420fdd5d1b17a3aea4296d1c39608f0ff4a9295eb76457eb1c88e6');
+  verified?.();
+  const loaded = startSttTiming('model-load', onTiming, timingNow);
   delete process.env.TRANSCRIBE_LIBRARY;
   delete process.env.TRANSCRIBE_CUDA_RUNTIME_DIR;
   const t = await import(pathToFileURL(path.join(runtimeConfig().runtime, 'node_modules/transcribe-cpp/dist/index.js')).href);
@@ -31,6 +34,7 @@ export async function createSttBackend({ options }) {
     vadModel = await t.TranscribeModel.load(silero, { backend: 'cpu' });
     validateModel('asr', asr, language); validateModel('vad', vadModel);
     session = vadModel.createVadSession();
+    loaded?.();
     const runVad = pcm => session.run(pcm);
     const runAsr = pcm => asr.transcribe(pcm, { language, task: 'transcribe' });
     const silence = new Float32Array(32000);

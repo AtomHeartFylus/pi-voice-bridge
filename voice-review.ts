@@ -46,8 +46,28 @@ export function createConfiguredSpeech(getEnv: () => any, impl: any = { start: s
     busy: () => impl.busy(), stop: () => impl.stop(), whenIdle: () => impl.whenIdle() };
 }
 
+type TimingStage = 'f6-to-recording' | 'f7-to-validated-transcript' | 'f7-to-capture-close' | 'capture-cancel-to-close'
+  | 'f6-to-first-speaking' | 'submission-to-settled' | 'speech-request-to-speaking' | 'speech-stop-to-close';
+
 // Dependencies allow lifecycle tests without opening a device or starting a child.
 export function install(pi: any, deps: any = {}) {
+  // Internal opt-in; sample only this parent's monotonic clock (milliseconds).
+  const onTiming = typeof deps.onTiming === 'function' ? deps.onTiming : undefined;
+  const clock = deps.timingNow ?? (() => performance.now());
+  const timingNow = (): number | undefined => {
+    if (!onTiming) return;
+    try { const now = clock(); if (Number.isFinite(now)) return now; } catch {}
+  };
+  const observe = (stage: TimingStage, from: number | undefined) => {
+    if (from === undefined) return;
+    const to = timingNow();
+    if (to === undefined) return;
+    const durationMs = to - from;
+    if (!Number.isFinite(durationMs) || durationMs < 0) return;
+    // Let synchronous work and promise continuations finish before notifying the sink.
+    // Schedule only the two scalars, never an owner or payload.
+    setImmediate(() => { try { void Promise.resolve(onTiming({ stage, durationMs })).catch(() => {}); } catch {} });
+  };
   const spawn = deps.spawn ?? nodeSpawn;
   const isKeyRelease = deps.isKeyRelease ?? (() => false);
   const isKeyRepeat = deps.isKeyRepeat ?? (() => false);
@@ -246,7 +266,7 @@ export function install(pi: any, deps: any = {}) {
   const sameBranch = (ctx: any, session: string, leaf: any) => {
     try { return ctx.sessionManager.getSessionId() === session && (ctx.sessionManager.getLeafId() === leaf || (leaf !== null && ctx.sessionManager.getBranch?.().some((entry: any) => entry.id === leaf))); } catch { return false; }
   };
-  const playReply = (text: string, ctx: any) => {
+  const playReply = (text: string, ctx: any, f6At?: number) => {
     if (!running || settingsOpen || slots[setupSlotKey] || !ttsEnabled || active || slots[slotKey] || playback || ordinaryBusy() || pendingListen || speechFence || ctx.mode !== 'tui' || !ctx.hasUI || !ctx.isIdle() || ctx.hasPendingMessages()) return;
     if (speech.busy()) { notify({ ctx }, 'Reading not started: the previous audio process has not closed.', 'warning'); return; }
     let plan: any = null;
@@ -289,6 +309,8 @@ export function install(pi: any, deps: any = {}) {
           try { return sharedBusy ? await speech.stop() : true; } catch { return false; }
         }
         try {
+          // Keep the stop mark on the owned ticket, not on the pending F6 or on shared speech state.
+          op.ticketState.stopAt = timingNow();
           const confirmed = await (typeof op.handle?.stop === 'function' ? op.handle.stop() : speech.stop());
           if (!confirmed) return false;
           // busy() can change before this continuation; only the owned ticket's
@@ -328,6 +350,12 @@ export function install(pi: any, deps: any = {}) {
         const callbacks: any = { onState: (phase: string) => {
           if (op.invalid || op.finished || op.ticketState !== state) return;
           if (!current()) { interruptSpeech(ctx); return; }
+          if (phase === 'speaking' && op.awaitingClose) {
+            observe('speech-request-to-speaking', state.requestAt);
+            observe('f6-to-first-speaking', f6At);
+            f6At = undefined; // Only the first acknowledgement across all tickets in this reply.
+            state.requestAt = undefined; // Only the first acknowledgement in this ticket.
+          }
           status(op, phase === 'speaking' ? 'Reading response (Esc stops, F6 to speak)' : 'Preparing speech with configured backend (Esc stops, F6 to speak)', phase === 'speaking' ? 'speaking' : 'preparing');
         } };
         if (segments) callbacks.onProgress = (count: number) => {
@@ -338,10 +366,12 @@ export function install(pi: any, deps: any = {}) {
           }
           state.acknowledged = count; op.cursor = state.start + count;
         };
+        state.requestAt = timingNow();
         const handle = segments ? speech.startSegments(segments, callbacks) : speech.start(text, callbacks);
         op.handle = handle;
         void Promise.resolve(handle.closed).then((result: any) => {
           if (op.ticketState !== state || op.finished) return;
+          observe('speech-stop-to-close', state.stopAt); // This ticket's closed promise, not stop()'s timeout/ack.
           op.awaitingClose = false;
           if (op.invalid || !current()) { op.invalid = true; finish({ ok: false, reason: 'cancelled' }); return; }
           if (segments) {
@@ -384,18 +414,22 @@ export function install(pi: any, deps: any = {}) {
       const next = speechQueue[0];
       if (!sameBranch(next.ctx, next.session, next.leaf) || Date.now() >= next.expires) { speechQueue.shift(); continue; }
       if (!next.ctx.isIdle() || next.ctx.hasPendingMessages()) return;
-      speechQueue.shift(); playReply(next.text, next.ctx); return;
+      speechQueue.shift(); playReply(next.text, next.ctx, next.f6At); return;
     }
   };
-  const enqueueReply = (text: string, ctx: any) => {
+  const enqueueReply = (text: string, ctx: any, f6At?: number) => {
     if (readerAdmissible(ctx)) return; // The source-anchored all-final reader owns this mode.
     if (!running || !ttsEnabled || ctx.mode !== 'tui' || !ctx.hasUI) return;
     if (text.length > ORDINARY_SPEECH_LIMIT) { notify({ ctx }, `Speech playback not started: more than ${ORDINARY_SPEECH_LIMIT} UTF-16 units. The full response remains available as text.`, 'warning'); return; }
     if (speechQueue.length === 4) { speechQueue.shift(); notify({ ctx }, 'Too many voice updates pending: the oldest remains text only.', 'warning'); }
-    speechQueue.push({ text, ctx, session: ctx.sessionManager.getSessionId(), leaf: ctx.sessionManager.getLeafId(), expires: Date.now() + 120000 });
+    speechQueue.push({ text, ctx, f6At, session: ctx.sessionManager.getSessionId(), leaf: ctx.sessionManager.getLeafId(), expires: Date.now() + 120000 });
     drainSpeech();
   };
-  const replies = createVoiceReplyTracker({ onReply: (text: string, ctx: any) => enqueueReply(text, ctx) });
+  // Carry marks with the existing attribution state, never with a parallel notion of the active turn.
+  const replies = createVoiceReplyTracker({ onReply: (text: string, ctx: any, f6At?: number, submittedAt?: number) => {
+    observe('submission-to-settled', submittedAt);
+    enqueueReply(text, ctx, f6At);
+  } });
   const showDraft = (ctx: any) => {
     if (!running || active || playback || ordinaryBusy() || pendingListen) return;
     status({ ctx }, steeringDraft?.ctx === ctx ? 'Steering draft — edit and press Enter; Esc keeps text only' : replies.draftText(ctx) === undefined ? undefined : 'Voice draft ready — the response will be read (Esc: text only)');
@@ -427,6 +461,7 @@ export function install(pi: any, deps: any = {}) {
     if (op.remote && remoteIntent === op.remote) settleIntent(op.remote, performance.now() >= op.remote.request.deadline ? 'timeout' : 'cancel-requested');
     op.controller.abort();
     status(op, 'Cancellation requested — waiting for the audio process to close…');
+    if (op.manual && !op.remote) op.cancelAt = timingNow();
     try { op.child.kill(); } catch {}
   };
   const currentCaptureContext = (op: any) => {
@@ -448,7 +483,8 @@ export function install(pi: any, deps: any = {}) {
   };
   const deliverTranscript = (op: any, text: string) => {
     const ctx = op.ctx;
-    if (!fresh(op)) return;
+    if (!fresh(op) || (!op.steering && !ctx.isIdle())) return;
+    observe('f7-to-validated-transcript', op.f7At);
     if (op.steering) {
       if (op.autoSend) dispatchSteering(op, text);
       else {
@@ -459,11 +495,10 @@ export function install(pi: any, deps: any = {}) {
       }
       return;
     }
-    if (!ctx.isIdle()) return;
     if (op.autoSend) {
       try {
         if (ttsEnabled) {
-          replies.armAuto(text, ctx);
+          replies.armAuto(text, ctx, op.f6At, timingNow());
           clearSpeechFence();
           const fence: any = {}; speechFence = fence;
           fence.timer = setTimeout(() => { if (speechFence === fence) { clearSpeechFence(); drainSpeech(); } }, 5000);
@@ -473,7 +508,7 @@ export function install(pi: any, deps: any = {}) {
       } catch { clearSpeechFence(); replies.invalidate(); notify(op, 'Automatic submission request failed; no retry.', 'error'); }
     } else {
       ctx.ui.setEditorText(text);
-      if (ttsEnabled) replies.markDraft(text, ctx);
+      if (ttsEnabled) replies.markDraft(text, ctx, op.f6At);
       showDraft(ctx); notify(op, 'Draft ready: review before sending.');
     }
   };
@@ -481,10 +516,11 @@ export function install(pi: any, deps: any = {}) {
     if (active !== op || op.invalid) return;
     try { op.child.send(message, (error: any) => { if (error) cancel(op); }); } catch { cancel(op); }
   };
-  const finish = (op: any) => {
+  const finish = (op: any, fromF7 = false) => {
     if (active !== op || op.invalid || (op.phase === 'finishing' || op.phase === 'processing')) return;
     if (op.manual && op.phase === 'recording' && safe(op)) {
       op.phase = 'finishing';
+      if (fromF7 && !op.remote) op.f7At = timingNow();
       status(op, 'Stop requested — closing microphone and transcribing…');
       send(op, { type: 'finish' });
     } else cancel(op);
@@ -560,7 +596,7 @@ export function install(pi: any, deps: any = {}) {
         }
         if (control) {
           if (op) {
-            if (control === 'f7') finish(op);
+            if (control === 'f7') finish(op, true);
             return { consume: true };
           }
           return;
@@ -602,7 +638,7 @@ export function install(pi: any, deps: any = {}) {
         const before = replies.draftText(ctx);
         if (before === undefined) { showDraft(ctx); return; }
         if (matchesKey(data, 'enter')) {
-          replies.submitDraft(ctx.ui.getEditorText().trim(), ctx); showDraft(ctx);
+          replies.submitDraft(ctx.ui.getEditorText().trim(), ctx, timingNow()); showDraft(ctx);
         } else {
           // The observer precedes the editor. Follow only this known edit, not a
           // later programmatic replacement; no source text is changed here.
@@ -721,7 +757,7 @@ export function install(pi: any, deps: any = {}) {
     });
   };
 
-  const start = (ctx: any, manual: boolean, remote: any = null, steeringMode?: boolean) => {
+  const start = (ctx: any, manual: boolean, remote: any = null, steeringMode?: boolean, f6At?: number) => {
     if (!activeSettings.sttEnabled || settingsOpen || slots[setupSlotKey]) {
       if (remote) revokeIntent('unavailable');
       ctx.ui.notify(settingsOpen || slots[setupSlotKey] ? 'Close VoiceBridge configuration/settings before recording.' : 'STT disabled in active settings.', 'warning');
@@ -753,7 +789,7 @@ export function install(pi: any, deps: any = {}) {
           if (remote) revokeIntent('unavailable');
           notify({ ctx }, 'Playback stop not confirmed; microphone not opened.', 'warning'); resumeReaderAfterCapture(); return;
         }
-        if ((!remote || intentOK(remote)) && running && ctx.sessionManager.getSessionId() === request.session && (steering ? request.scope.permits(ctx) : (ctx.sessionManager.getLeafId() === request.leaf && ctx.isIdle())) && !ctx.hasPendingMessages() && ctx.ui.getEditorText() === '') start(ctx, manual, remote, steering);
+        if ((!remote || intentOK(remote)) && running && ctx.sessionManager.getSessionId() === request.session && (steering ? request.scope.permits(ctx) : (ctx.sessionManager.getLeafId() === request.leaf && ctx.isIdle())) && !ctx.hasPendingMessages() && ctx.ui.getEditorText() === '') start(ctx, manual, remote, steering, f6At);
         else { if (remote) revokeIntent('unavailable'); showDraft(ctx); resumeReaderAfterCapture(); }
       })();
       return;
@@ -773,7 +809,7 @@ export function install(pi: any, deps: any = {}) {
       session = ctx.sessionManager.getSessionId(); leaf = ctx.sessionManager.getLeafId();
       child = spawn(process.execPath, [script, manual ? '--pi-ipc-manual' : '--pi-ipc'], { shell: false, windowsHide: true, stdio: ['ignore', 'ignore', 'ignore', 'ipc'], env });
     } catch { if (remote) revokeIntent('error'); ctx.ui.notify('Voice startup failed. Run /voice-bridge doctor to inspect the active configuration.', 'error'); resumeReaderAfterCapture(); return; }
-    const op: any = { child, ctx, manual, remote, autoSend: manual && settings.autoSend && !controlFault, maxSeconds: settings.maxSeconds, controller: new AbortController(), invalid: false, phase: 'warm', result: null, session, leaf, steering, bindingEpoch, scope: steering ? (remote?.scope ?? createSteeringCaptureScope(ctx)) : createCaptureScope(ctx) };
+    const op: any = { child, ctx, manual, remote, f6At, autoSend: manual && settings.autoSend && !controlFault, maxSeconds: settings.maxSeconds, controller: new AbortController(), invalid: false, phase: 'warm', result: null, session, leaf, steering, bindingEpoch, scope: steering ? (remote?.scope ?? createSteeringCaptureScope(ctx)) : createCaptureScope(ctx) };
     active = op; slots[slotKey] = op;
     if (manual && settings.autoSend && controlFault) { op.controlFaultNotified = true; notify(op, 'External voice control is unavailable; local dictation will require draft review.', 'warning'); }
     const timer = setTimeout(() => cancel(op), operationLifetimeMs(manual, op.maxSeconds));
@@ -803,6 +839,7 @@ export function install(pi: any, deps: any = {}) {
       } else if (manual && op.phase === 'starting' && message?.type === 'recording' && Object.keys(message).length === 1) {
         if (!safe(op)) { cancel(op); return; }
         op.phase = 'recording';
+        observe('f6-to-recording', f6At);
         if (op.remote) settleIntent(op.remote, 'recording');
         status(op, `Listening${op.steering ? ' — steering dictation' : ''} — F7 finishes${op.autoSend ? ' and sends' : ''}, Esc cancels (max ${op.maxSeconds} s)`, 'listening');
       } else if (manual && ['recording', 'finishing', 'processing'].includes(op.phase) && message?.type === 'cue-warning' && Object.keys(message).length === 1) {
@@ -823,6 +860,8 @@ export function install(pi: any, deps: any = {}) {
       } else cancel(op);
     });
     child.once('close', (code: number | null, signal: string | null) => {
+      observe('f7-to-capture-close', op.f7At);
+      observe('capture-cancel-to-close', op.cancelAt);
       clearTimeout(timer); op.controller.abort(); status(op);
       if (op.remote && remoteIntent === op.remote) settleIntent(op.remote, 'error');
       const accept = code === 0 && signal === null && safe(op) && op.result;
@@ -1029,7 +1068,7 @@ export function install(pi: any, deps: any = {}) {
       closeDialogGate(operation);
     }
   } });
-  pi.registerShortcut('f6', { description: 'Voice: start direct listening (F7 finishes)', handler: (ctx: any) => { start(ctx, true); } });
+  pi.registerShortcut('f6', { description: 'Voice: start direct listening (F7 finishes)', handler: (ctx: any) => { start(ctx, true, null, undefined, timingNow()); } });
   // An active operation's listener owns F7. A delayed editor callback must not
   // finish a replacement operation after the original child has closed.
   pi.registerShortcut('f7', { description: 'Voice: stop listening and transcribe', handler: () => {} });

@@ -23,6 +23,23 @@ function fixture(sampleCount = 480) {
 }
 async function ready(f) { await tick(); assert.deepEqual(f.sent, [{ type: 'ready' }]); }
 
+test('opt-in preparation duration stops before consent and never changes IPC', async () => {
+  const { manualIpcTrial } = await load();
+  const f = fixture(), samples = [];
+  let now = 100;
+  const warm = f.deps.warm;
+  f.deps.warm = async () => { const models = await warm(); now += 370; return models; };
+  const trial = manualIpcTrial({ ...f.deps, timingNow: () => now, onTiming: sample => samples.push(sample) });
+  await ready(f);
+  now += 5000;
+  f.port.emit('message', { type: 'record', maxSeconds: 60 }); await tick();
+  f.port.emit('message', { type: 'finish' });
+  assert.equal(await trial, 'transcribed');
+  assert.deepEqual(samples, [{ stage: 'capture-prepare', durationMs: 370 }]);
+  assert.deepEqual(f.sent, [{ type: 'ready' }, { type: 'recording' },
+    { type: 'processing', reason: 'manual' }, { type: 'result', text: 'hello' }]);
+});
+
 test('missing IPC prevents warm and cue preparation', async () => {
   const { manualIpcTrial } = await load(); const f = fixture(); f.port.connected = false;
   f.deps.warm = () => assert.fail('warm called'); f.deps.startCue = () => assert.fail('cue called');
