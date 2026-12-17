@@ -72,6 +72,18 @@ test('parse smoke CLI modes and rejects malformed or conflicting arguments', () 
   }
 });
 
+test('English setup probe is an explicit retained-archive replay, never a new pack', () => {
+  const tarball = path.resolve('fixture.tgz'), manifest = path.resolve('manifest.json');
+  const replay = ['--tarball', tarball, '--manifest', manifest];
+  assert.deepEqual(parseSmokeArgs([...replay, '--english-setup']), { mode: 'tarball', tarball, manifest, englishSetup: true });
+  assert.deepEqual(parseSmokeArgs(['--english-setup', ...replay]), { mode: 'tarball', tarball, manifest, englishSetup: true });
+  for (const args of [
+    ['--english-setup'], ['--english-setup', '--candidate-dir', path.resolve('candidate')],
+    [...replay, '--english-setup', '--english-setup'], [...replay, '--english-setup', 'off'],
+    ['--tarball', '--english-setup', tarball, '--manifest', manifest],
+  ]) assert.throws(() => parseSmokeArgs(args), /Use:/);
+});
+
 test('sourcePaths returns sorted explicit files plus required metadata, rejects duplicate/unsafe paths', () => {
   const pkg = { files: ['z.mjs', 'entry.mjs'] };
   assert.deepEqual(sourcePaths(pkg), ['README.md', 'entry.mjs', 'package.json', 'z.mjs']);

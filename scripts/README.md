@@ -28,6 +28,24 @@ Speech/model smoke commands live under [`spike/`](../spike/README.md); their rea
 inference/playback effects differ from the non-audio gate. Packaging and real-Pi
 API checks live under `tests/` and are documented in the installation guide.
 
+## English setup on a retained package
+
+Use the [retained candidate procedure](../docs/installation.md#retained-package-candidate-source-checkout)
+and its reviewed tool paths. With `$archive` and `$candidate` from that procedure,
+replay the **same reviewed bytes**, not a new pack:
+
+```powershell
+node tests/npm-package-smoke.mjs --tarball $archive --manifest (Join-Path $candidate 'candidate.json') --english-setup
+if ($LASTEXITCODE -ne 0) { throw 'Packaged English setup check failed.' }
+```
+
+This optional check runs after offline installation, file verification and the
+normal Pi loader probe. Check the archive hash and both `loaderReturncode` and
+`englishSetupReturncode` in `SMOKE_RECEIPT`. A missing result is not a pass.
+The wizard runs in isolated profiles against simulated speech components. This
+does not qualify real provisioning, recognition, playback, a live provider or
+the public registry. Do not reuse the result after changing packaged bytes.
+
 ## Explicit STT smoke
 
 `npm run smoke:stt -- --help` describes the source-checkout tool without loading
