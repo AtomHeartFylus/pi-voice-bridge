@@ -1,11 +1,14 @@
 import { createHash } from 'node:crypto';
 import { resolveFinalQueueLimits, createRecentIds } from './final-queue-policy.mjs';
+import { isSpeakableText } from './response-speech.mjs';
 
 // All state is process-local. Call flush after persistence or a failed enqueue.
 // Bounds (final-queue-policy.mjs): pending finals, including those held for another branch, are limited by count and by
 // UTF-16 units of retained text. Overflow evicts the OLDEST pending final(s) until the new one fits; a single final over
 // the unit cap is rejected whole, never truncated. Each limit event is one structured onLimit call (counts only, no text).
 // Evicted/rejected message objects stay in the WeakSet so a replayed event cannot re-admit them.
+// A final whose text cannot be spoken is skipped at ingress, before eviction or anchor resolution: it never takes a
+// queue slot, evicts another reply or waits for an anchor. One onSkip call carries counts only.
 // Provenance per pending item is fixed-size: the visible text (inside the caps), a weak reference to the message object,
 // stopReason/timestamp, a SHA-256 of the canonical message content and a SHA-256 of the exact branch-id prefix. Neither the
 // message, the branch array nor any context is retained. Judging is always against the ONE current context (flush(ctx) or
@@ -50,9 +53,9 @@ function prefixDigest(branch, length) {
 }
 const usableContext = ctx => typeof ctx?.sessionManager?.getSessionId === 'function' && typeof ctx.sessionManager.getBranch === 'function';
 
-export function createFinalCollector({ isEligible, onFinal, onUnresolved = () => {}, onLimit = () => {}, limits: limitOverrides } = {}) {
+export function createFinalCollector({ isEligible, onFinal, onUnresolved = () => {}, onLimit = () => {}, onSkip = () => {}, limits: limitOverrides } = {}) {
   const limits = resolveFinalQueueLimits(limitOverrides);
-  const pending = [], seenObjects = new WeakSet(), delivered = createRecentIds(limits.maxRecentIds), counters = { evicted: 0, rejected: 0 };
+  const pending = [], seenObjects = new WeakSet(), delivered = createRecentIds(limits.maxRecentIds), counters = { evicted: 0, rejected: 0, skipped: 0 };
   let flushing = false, pendingUnits = 0, current = null;
   const deliveryKey = (session, id) => JSON.stringify([session, id]);
   const emit = event => { try { onLimit({ source: 'collector', ...event, pendingMessages: pending.length, pendingUnits, maxMessages: limits.maxMessages, maxUnits: limits.maxUnits }); } catch {} };
@@ -112,6 +115,7 @@ export function createFinalCollector({ isEligible, onFinal, onUnresolved = () =>
       if (typeof session !== 'string' || !session || !Array.isArray(branch) || branch.some(e => typeof e?.id !== 'string' || !e.id)) return false;
       seenObjects.add(message);
       const units = text.length;
+      if (!isSpeakableText(text)) { counters.skipped++; try { onSkip({ reason: 'unspeakable', units }); } catch {} return false; }
       if (units > limits.maxUnits) { counters.rejected++; emit({ action: 'rejected', reason: 'oversize', incomingUnits: units }); return false; }
       const victims = []; let messages = pending.length, total = pendingUnits;
       for (const old of pending) {

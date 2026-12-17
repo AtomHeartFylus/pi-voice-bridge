@@ -13,9 +13,12 @@ export const waitSpeechIdle = () => globalThis[slotKey]?.closed ?? Promise.resol
 
 // Tab, LF and CR stay speakable; every other C0/C1 control does not.
 const unspeakableControl = /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/u;
-// The single source of truth for what one speech segment may contain (also used by the final reader's pre-queue check).
+// Whether text contains only characters the speech channel accepts. The reader and its collector decide on a WHOLE final
+// with this before queueing; there is no length or blank rule here.
+export const isSpeakableText = text => typeof text === 'string' && text.isWellFormed() && !unspeakableControl.test(text);
+// The single source of truth for what one speech segment may contain.
 export const SPEECH_SEGMENT_MAX_UNITS = 512;
-export const isSpeakableSegment = text => typeof text === 'string' && !!text.trim() && text.length <= SPEECH_SEGMENT_MAX_UNITS && text.isWellFormed() && !unspeakableControl.test(text);
+export const isSpeakableSegment = text => isSpeakableText(text) && !!text.trim() && text.length <= SPEECH_SEGMENT_MAX_UNITS;
 
 export function startSpeech(text, deps = {}) {
   if (typeof text !== 'string' || !text.trim() || text.length > 4096 || !text.isWellFormed() || unspeakableControl.test(text)) {

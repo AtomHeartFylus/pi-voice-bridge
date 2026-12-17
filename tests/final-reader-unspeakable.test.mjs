@@ -105,3 +105,19 @@ test('the shared predicate keeps its contract', () => {
   for (const ok of ['x', 'a\tb', 'a\r\nb', 'a'.repeat(512)]) assert.equal(isSpeakableSegment(ok), true, JSON.stringify(ok));
   for (const no of ['', '  \n', 'a'.repeat(513), 'a\x00', 'a\x08', 'a\x0b', 'a\x0c', 'a\x1b', 'a\x7f', 'a\x80', 'a\x9f', '\ud800', '\udc00x', 5, null]) assert.equal(isSpeakableSegment(no), false, JSON.stringify(no));
 });
+
+test('the decision depends only on the whole text: a control-only segment skips the whole final', () => {
+  for (const text of ['A. \x0b', 'A. \x0c', 'A\x0bB']) {
+    const speech = strictSpeech(), skips = [];
+    const r = createFinalReader({ speech, onSkip: e => skips.push(e) });
+    assert.equal(r.enqueue(text, { id: 'A' }), false);
+    assert.equal(speech.calls.length, 0); assert.equal(r.snapshot().usage.messages, 0);
+    assert.deepEqual(skips, [{ reason: 'unspeakable', units: text.length }]);
+  }
+});
+test('tab and CRLF formatting is read normally by the reader', () => {
+  const speech = strictSpeech(), skips = [];
+  const r = createFinalReader({ speech, onSkip: e => skips.push(e) });
+  assert.equal(r.enqueue('One\tcolumn.\r\n\r\nNext.', { id: 'A' }), true);
+  assert.equal(skips.length, 0); assert.equal(speech.calls[0].segments.join(''), 'One\tcolumn.\r\n\r\nNext.');
+});

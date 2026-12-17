@@ -648,3 +648,60 @@ test('an unspeakable final is skipped with a text-free notice and does not block
   f.commands.voice('status', f.ctx); assert.ok(!f.notices.some(text => /paused \(error\)/.test(text)), 'no error hold');
   f.finish(f.calls[0]);
 });
+
+// Collector-ingress policy: an unspeakable final is decided on its WHOLE text when it arrives, before it can evict a pending
+// reply or wait for an anchor. In-memory fixture only; no audio, provider or user settings.
+const unspeakableMessage = (text, timestamp) => ({ role: 'assistant', timestamp, stopReason: 'stop', content: [{ type: 'text', text }] });
+const endEvent = (f, message) => f.events.agent_end({ type: 'agent_end', messages: [message] }, f.ctx);
+const skipNotices = f => f.notices.filter(text => text.startsWith('Reading skipped'));
+const evictionNotices = f => f.notices.filter(text => text.startsWith('Awaiting-provenance queue full'));
+
+test('an unspeakable 65th final at a full attribution queue evicts nothing, shows one notice, and all 64 valid finals are read', async t => {
+  const f = await fixture(t);
+  const valid = Array.from({ length: 64 }, (_, i) => unspeakableMessage(`kept ${i}`, i + 1));
+  for (const message of valid) endEvent(f, message);
+  assert.equal(evictionNotices(f).length, 0);
+  const bad = unspeakableMessage('bad\x1b', 65); endEvent(f, bad); await tick();
+  assert.equal(evictionNotices(f).length, 0, 'the unspeakable final must not evict the oldest pending reply');
+  assert.equal(skipNotices(f).length, 1);
+  assert.doesNotMatch(skipNotices(f)[0], /bad|\x1b/);
+  for (const [i, message] of valid.entries()) f.branch.push({ type: 'message', id: String(i + 1), message });
+  f.branch.push({ type: 'message', id: '65', message: bad });
+  f.events.agent_settled({ type: 'agent_settled', aborted: false }, f.ctx); await tick();
+  assert.deepEqual(f.calls[0]?.segments, ['kept 0']);
+  f.commands.voice('status', f.ctx); assert.match(f.notices.at(-1), /64 replies queued/);
+  for (let i = 0; i < 64; i++) { assert.deepEqual(f.calls[i]?.segments, [`kept ${i}`]); f.finish(f.calls[i]); await tick(); }
+  assert.equal(f.calls.length, 64);
+  assert.equal(skipNotices(f).length, 1);
+  assert.equal(evictionNotices(f).length, 0);
+});
+
+test('an unspeakable final whose anchor is missing does not wait for it or block a later valid final', async t => {
+  const f = await fixture(t);
+  endEvent(f, unspeakableMessage('bad\x1b', 3)); f.final('4', 'second good'); await tick();
+  assert.equal(skipNotices(f).length, 1);
+  assert.deepEqual(f.calls[0]?.segments, ['second good'], 'no /voice resume needed');
+  assert.ok(!f.notices.some(text => text.startsWith('Final response preserved pending provenance')), 'nothing was held for an anchor');
+  f.finish(f.calls[0]); await tick();
+  f.commands.voice('status', f.ctx); assert.ok(!f.notices.at(-1).includes('paused'));
+});
+
+for (const [name, text] of [['VT', 'A. \x0b'], ['FF', 'A. \x0c'], ['VT inside', 'A\x0bB'], ['FF inside', 'A\x0cB']]) test(`a final with an isolated ${name} is skipped whole with exactly one notice and nothing is spoken`, async t => {
+  const f = await fixture(t);
+  f.final('1', text); await tick();
+  assert.equal(skipNotices(f).length, 1);
+  assert.equal(f.calls.length, 0);
+});
+
+test('tab and CRLF remain speakable and a replayed skipped message object yields no second notice', async t => {
+  const f = await fixture(t);
+  f.final('1', 'Column\tone.\r\nSecond line.'); await tick();
+  assert.equal(skipNotices(f).length, 0);
+  assert.equal(f.calls.length, 1); assert.equal(f.calls[0].segments.join(''), 'Column\tone.\r\nSecond line.'); f.finish(f.calls[0]); await tick();
+  const bad = unspeakableMessage('bad\x0b', 2);
+  endEvent(f, bad); endEvent(f, bad);
+  f.branch.push({ type: 'message', id: '2', message: bad }); endEvent(f, bad);
+  f.events.agent_settled({ type: 'agent_settled', aborted: false }, f.ctx); await tick();
+  assert.equal(skipNotices(f).length, 1);
+  assert.equal(f.calls.length, 1);
+});

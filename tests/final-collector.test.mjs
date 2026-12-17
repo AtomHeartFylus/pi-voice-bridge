@@ -86,7 +86,7 @@ test('pending finals are capped by message count, foreign-held ones included; th
   assert.deepEqual([e.source, e.action, e.reason, e.count, e.maxMessages, e.pendingMessages], ['collector', 'evicted', 'messages', 1, 2, 2]);
   assert.doesNotMatch(JSON.stringify(e), /secret/);
   s.collector.flush(); s.collector.flush(); assert.equal(s.limitEvents.length, 1, 'flush never re-reports or storms');
-  assert.deepEqual(s.collector.snapshot().counters, { evicted: 1, rejected: 0 });
+  assert.deepEqual(s.collector.snapshot().counters, { evicted: 1, rejected: 0, skipped: 0 });
   s.state.branch.push(entry('x', m[0])); assert.equal(s.collector.agentEnd(event(m[0]), s.ctx), false, 'an evicted message object is not re-admitted'); s.collector.flush();
   assert.equal(s.delivered.length, 0);
 });

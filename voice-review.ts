@@ -141,6 +141,8 @@ export function install(pi: any, deps: any = {}) {
       readerContext?.ui.notify(message, 'warning');
     } catch {}
   };
+  // Reader and collector skip events carry counts only; the notice never echoes the reply.
+  const notifyUnspeakable = () => { try { readerContext?.ui.notify('Reading skipped a reply containing characters that cannot be spoken. The text stays in the conversation.', 'warning'); } catch {} };
   const reader = createFinalReader({ speech, onLimit: onQueueLimit,
     // Each queued reply is re-verified against its actual assistant entry on the CURRENT branch; an item that is
     // away is retained under the self-releasing 'anchor' hold (subject to queue limits, never read elsewhere).
@@ -154,10 +156,9 @@ export function install(pi: any, deps: any = {}) {
       setVoiceWidget('voice-reader', readerContext, !state.active ? undefined : state.holds.length ? 'Reading paused — waiting for audio to close…' : state.phase === 'speaking' ? 'Reading response (Esc pauses, F6 to speak)' : 'Preparing speech with configured backend (Esc pauses, F6 to speak)', phase);
     },
     onError: (error: any) => { try { readerContext?.ui.notify(`Reading paused: ${error.message}. Remaining text preserved; use /voice resume to retry.`, 'warning'); } catch {} },
-    // The skip event carries counts only; the notice never echoes the reply.
-    onSkip: () => { try { readerContext?.ui.notify('Reading skipped a reply containing characters that cannot be spoken. The text stays in the conversation.', 'warning'); } catch {} },
+    onSkip: () => notifyUnspeakable(),
   });
-  const finals = createFinalCollector({ isEligible: readerAdmissible, onLimit: onQueueLimit,
+  const finals = createFinalCollector({ isEligible: readerAdmissible, onLimit: onQueueLimit, onSkip: () => notifyUnspeakable(),
     // Always true after enqueue: a documented cap rejection/eviction is reported by onLimit and must not be retried forever.
     onFinal: (text: string, meta: any) => { reader.enqueue(text, { id: `${meta.session}:${meta.id}`, session: meta.session, entryId: meta.id }); return true; },
     onUnresolved: () => { try { readerContext?.ui.notify('Final response preserved pending provenance, branch or queue availability. /voice resume retries without discarding it.', 'warning'); } catch {} },

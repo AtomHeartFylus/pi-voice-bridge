@@ -20,14 +20,15 @@ function partition(text) {
 }
 
 import { resolveFinalQueueLimits, createRecentIds } from './final-queue-policy.mjs';
-import { isSpeakableSegment } from './response-speech.mjs';
+import { isSpeakableText } from './response-speech.mjs';
 
 // Queue bounds (see final-queue-policy.mjs): maxMessages and maxUnits cover EVERY retained item, including the active
 // one and items held for another branch; completed segments still count because their text is retained until the item
 // is removed. Overflow evicts the oldest WAITING item(s), never the active one, and never truncates; a final that cannot
 // fit even then is rejected whole. Each limit event is one structured onLimit call carrying counts only, never text.
-// A final with any segment the speech channel would reject (control characters, ill-formed text) is skipped whole and
-// never queued, evicting nothing; its id is remembered so a re-delivery is ignored. One onSkip event carries counts only.
+// A final whose text the speech channel would reject (control characters, ill-formed text) is skipped whole and never
+// queued, evicting nothing. The decision uses the whole text, so a control-only segment cannot be dropped silently.
+// Its id is remembered so a re-delivery is ignored. One onSkip event carries counts only.
 // Duplicate protection = ids currently queued (always) + the last maxRecentIds removed ids (finite window, not forever).
 export function createFinalReader({ speech, canPlay = () => true, canPlayItem = () => true, onHold = () => {}, onStatus = () => {}, onError = () => {}, onLimit = () => {}, onSkip = () => {}, limits: limitOverrides } = {}) {
   const limits = resolveFinalQueueLimits(limitOverrides);
@@ -109,8 +110,8 @@ export function createFinalReader({ speech, canPlay = () => true, canPlayItem = 
     if (typeof text !== 'string') throw new TypeError('text must be a string');
     if (!text.trim()) return false;
     if (id !== undefined && (queued.has(id) || recent.has(id))) return false;
-    const units = text.length, segments = partition(text);
-    if (!segments.every(segment => !segment.trim() || isSpeakableSegment(segment))) {
+    const units = text.length;
+    if (!isSpeakableText(text)) {
       counters.skipped++; if (id !== undefined) recent.add(id);
       try { onSkip({ reason: 'unspeakable', units }); } catch {}
       return false;
@@ -129,7 +130,7 @@ export function createFinalReader({ speech, canPlay = () => true, canPlayItem = 
     const overMessages = queue.length >= limits.maxMessages, overUnits = queuedUnits + units > limits.maxUnits, evictedUnits = victims.reduce((n, v) => n + v.units, 0);
     for (const victim of victims) remove(victim);
     if (id !== undefined) queued.add(id);
-    queue.push({ id, session, entryId, segments, cursor: 0, units }); queuedUnits += units;
+    queue.push({ id, session, entryId, segments: partition(text), cursor: 0, units }); queuedUnits += units;
     if (victims.length) { counters.evicted += victims.length; emit({ action: 'evicted', reason: overMessages && overUnits ? 'messages-and-units' : overMessages ? 'messages' : 'units', count: victims.length, units: evictedUnits, incomingUnits: units }); }
     notify(); pump(); return true;
   }
