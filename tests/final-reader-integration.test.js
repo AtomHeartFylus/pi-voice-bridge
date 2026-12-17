@@ -258,7 +258,7 @@ for (const cancellation of ['f7', 'escape', 'session']) test(`reader pending F6 
 test('failure retains work and reports it without retry until explicit resume', async t => {
   const f = await fixture(t); f.final('1', 'Da riprovare'); await tick(); assert.ok(f.calls[0]);
   f.calls[0].close({ ok: false, reason: 'error', completedSegments: 0 }); await tick();
-  assert.ok(f.notices.length, 'failure must be visible'); f.final('2', 'Dopo'); await tick(); assert.equal(f.calls.length, 1);
+  assert.ok(f.notices.some(text => /^Reading paused: .*Remaining text preserved; use \/voice resume to retry\.$/.test(text)), 'failure must be visible: ' + JSON.stringify(f.notices)); f.final('2', 'Dopo'); await tick(); assert.equal(f.calls.length, 1);
   await f.commands.voice('resume', f.ctx); await tick(); assert.equal(f.calls[1]?.segments.join(''), 'Da riprovare');
   f.finish(f.calls[1]); await tick(); assert.equal(f.calls[2]?.segments.join(''), 'Dopo'); f.finish(f.calls[2]);
 });
