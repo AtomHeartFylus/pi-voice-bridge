@@ -830,8 +830,9 @@ export function install(pi: any, deps: any = {}) {
     const saved = settingsStore.update(patch, { expected, validateEffective: (values: any) => { validateReviewed?.(values); return effectiveSettings(values); } });
     const desired = effectiveSettings(saved);
     if (running) {
-      settings = { autoSend: desired.autoSend, maxSeconds: desired.maxSeconds };
-      activeSettings = { ...activeSettings, ...settings };
+      for (const key of ['autoSend', 'maxSeconds']) {
+        if (Object.hasOwn(patch, key)) { settings[key] = desired[key]; activeSettings[key] = desired[key]; }
+      }
     }
     const keys = new Set([...Object.keys(activeSettings), ...Object.keys(desired)]);
     const pendingReload = [...keys].filter(key => !isDeepStrictEqual(activeSettings[key], desired[key]));
@@ -1021,7 +1022,21 @@ export function install(pi: any, deps: any = {}) {
     const dialog = {}; openDialogGate(dialog);
     try {
       const initial = settingsStore.read();
-      await openVoiceSettings(ctx, { file: settingsStore.file, active: { ...activeSettings }, saved: initial, save: (patch: any) => {
+      const presentation = (values: any, env: any) => {
+        const c = runtimeConfig(env);
+        return { ...values, sttRuntime: c.runtime, sttModels: c.models, kokoroDir: c.kokoro, python: c.python, controlHost: c.controlHost };
+      };
+      let activePresentation: any = {};
+      try { if (running) activePresentation = presentation(activeSettings, runtimeEnv); } catch { /* Runtime unavailable; never expose raw environment. */ }
+      // Per-process facts: only the raw launch flags select the reader/control process; saved permission never does.
+      await openVoiceSettings(ctx, { file: settingsStore.file, active: activePresentation, saved: initial,
+        process: { running, reader: readerSelected, control: pi.getFlag('voice-control') === 'on' },
+        preview: (patch: any) => {
+          const values = { ...initial };
+          for (const [key, value] of Object.entries(patch)) { if (value === null) delete values[key]; else values[key] = value; }
+          const effective = effectiveSettings(values);
+          return presentation(effective, buildVoiceRuntimeEnv(effective, process.env));
+        }, save: (patch: any) => {
         if (ctx.sessionManager.getSessionId() !== session) throw new Error('Session changed: settings not saved.');
         const current = settingsStore.read(), preview = { ...current };
         for (const [key, value] of Object.entries(patch)) { if (value === null) delete preview[key]; else preview[key] = value; }
@@ -1031,8 +1046,9 @@ export function install(pi: any, deps: any = {}) {
         try { desired = effectiveSettings(saved); }
         catch (error: any) { ctx.ui.notify(`Saved, but startup configuration invalid: ${error.message}. Reload required.`, 'warning'); return { saved, active: { ...activeSettings }, pendingReload: ['configuration'] }; }
         if (running) {
-          settings = { autoSend: desired.autoSend, maxSeconds: desired.maxSeconds };
-          activeSettings = { ...activeSettings, ...settings };
+          for (const key of ['autoSend', 'maxSeconds']) {
+            if (Object.hasOwn(patch, key)) { settings[key] = desired[key]; activeSettings[key] = desired[key]; }
+          }
         }
         const keys = new Set([...Object.keys(activeSettings), ...Object.keys(desired)]);
         const pendingReload = [...keys].filter(key => !isDeepStrictEqual(activeSettings[key], desired[key]));

@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+- Reorganize `/voice-settings` by task: Voice input, Spoken replies, Optional
+  workflows, Advanced backends and About. Each setting shows what it does, its
+  value in use, its saved preference and any unsaved change; **Review and save**
+  lists only your changes before writing. **Use startup value** replaces the
+  former INHERIT label and previews the resulting value.
+- For the reader and remote-control permissions, the setting detail now states
+  whether this Pi process is selected by its launch flag, not only the saved
+  permission.
+- Behavior change: only auto-send and recording-limit choices reviewed and saved
+  in the current dialog (settings or setup wizard) apply to the next capture.
+  Concurrent edits to those fields made elsewhere are still merged into the file
+  but stay inactive until a preference reload or a new Pi process.
+- When the voice runtime is not active, settings say so and describe changes as
+  reload/restart-only.
 - Add `pipeline` to the reference Italian Kokoro lexicon (29 entries). Like the
   other entries it is a candidate, not a listening-approved pronunciation.
 

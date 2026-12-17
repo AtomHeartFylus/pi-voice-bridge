@@ -22,7 +22,7 @@ test('backend settings persistence, precedence and runtime serialization', async
 });
 test('JSON UI saves and cancels', async () => {
  const {openVoiceSettings} = await import('../spike/voice-settings-ui.mjs');
- async function run(sequence) { let patch; const ctx={mode:'tui',hasUI:true,ui:{select:async (_t,options)=>{const s=sequence.shift(); return options.find(x=>x===s||x.startsWith(s+' |'));},input:async()=>sequence.shift(),notify:()=>{}}}; await openVoiceSettings(ctx,{file:'test',active:{},saved:{},save:async p=>{patch=p;return {active:{}};}}); return patch; }
- assert.deepEqual(await run(['sttOptions','{"x":1}','Save']),{sttOptions:{x:1}});
- assert.equal(await run(['ttsArgs','["x"]','Cancel']),undefined);
+ async function run(sequence) { let patch; const ctx={mode:'tui',hasUI:true,ui:{select:async (title,options)=>{const s=sequence.shift(); if(s===undefined)return undefined; const selected=options.find(x=>x===s||x.startsWith(s+' |')); assert.ok(selected,`Missing option ${s} in ${title}`); return selected;},input:async()=>sequence.shift(),notify:()=>{}}}; await openVoiceSettings(ctx,{file:'test',active:{},saved:{},save:async p=>{patch=p;return {active:{}};}}); return patch; }
+ assert.deepEqual(await run(['Advanced backends','Speech-to-text (STT)','STT options','Edit value','{"x":1}','Back','Back','Review and save','Save changes']),{sttOptions:{x:1}});
+ assert.equal(await run(['Advanced backends','Text-to-speech (TTS)','TTS arguments','Edit value','["x"]','Back','Back','Cancel']),undefined);
 });

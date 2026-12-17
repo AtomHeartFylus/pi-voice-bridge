@@ -80,28 +80,43 @@ test('settings cancel wakes the queued reader after playback finishes in dialog'
 
 for (const outcome of ['throw', 'save']) test(`settings ${outcome} releases queued reader`, async t => {
   const f = await fixture(t); let release, count = 0;
-  f.ctx.ui.select = async (_title, options) => {
-    if (!count++) return new Promise((resolve, reject) => { release = () => outcome === 'throw' ? reject(Error('dialog failed')) : resolve(options.find(x => x === 'Save' || x.startsWith('Save |'))); });
-    return undefined;
+  const sequence = ['Voice input', 'Send dictated messages automatically', 'ON', 'Back', 'Review and save', 'Save changes'];
+  f.ctx.ui.select = async (title, options) => {
+    assert.ok(sequence.length, `Unexpected select: ${title}`);
+    const label = sequence.shift();
+    const selected = options.find(row => row === label || row.startsWith(label + ' |'));
+    assert.ok(selected, `Missing option ${label}`);
+    if (count++ === 0) return new Promise((resolve, reject) => { release = () => outcome === 'throw' ? reject(Error('dialog failed')) : resolve(selected); });
+    return selected;
   };
   f.final('1', 'First'); f.final('2', 'Second'); await tick();
   const dialog = f.commands['voice-settings']('', f.ctx); await tick();
   f.finish(f.calls[0]); await tick(); assert.equal(f.calls.length, 1);
-  release(); await dialog; await tick(); assert.deepEqual(f.calls[1]?.segments, ['Second']); f.finish(f.calls[1]);
+  release(); await dialog; await tick();
+  if (outcome === 'save') {
+    assert.equal(sequence.length, 0, 'the real save path completed');
+    assert.equal(f.settingsStore.read().autoSend, true);
+    assert.ok(f.notices.some(text => text.startsWith('Saved to ')));
+  }
+  assert.deepEqual(f.calls[1]?.segments, ['Second']); f.finish(f.calls[1]);
 });
 
 test('settings save leaves finalReaderEnabled OFF pending activation and wakes the currently enabled reader', async t => {
   const f = await fixture(t); let release, selects = 0;
+  const sequence = ['Spoken replies', 'Read other assistant replies', 'OFF', 'Back', 'Review and save', 'Save changes'];
   f.ctx.ui.select = async (title, choices) => {
-    if (!selects++) return new Promise(resolve => { release = () => resolve(choices.find(row => row.startsWith('finalReaderEnabled |'))); });
-    return title === 'finalReaderEnabled' ? 'OFF' : 'Save';
+    const label = sequence[selects++]; assert.notEqual(label, undefined, `Unexpected select: ${title}`);
+    const selected = choices.find(row => row === label || row.startsWith(label + ' |'));
+    assert.ok(selected, `Missing option ${label} in ${title}`);
+    if (selects === 1) return new Promise(resolve => { release = () => resolve(selected); });
+    return selected;
   };
   f.final('1', 'First'); f.final('2', 'Second'); await tick();
   const dialog = f.commands['voice-settings']('', f.ctx); await tick();
   f.finish(f.calls[0]); await tick(); assert.equal(f.calls.length, 1);
   release(); await dialog; await tick();
   assert.equal(f.settingsStore.read().finalReaderEnabled, false);
-  assert.ok(f.notices.some(text => /reload required: finalReaderEnabled/.test(text)));
+  assert.equal(f.notices.find(text => text.startsWith('Saved to '))?.match(/Preference reload required: ([^.]+)\./)?.[1], 'Read other assistant replies');
   assert.deepEqual(f.calls[1]?.segments, ['Second']); f.finish(f.calls[1]);
 });
 
