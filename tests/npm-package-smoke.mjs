@@ -17,6 +17,7 @@ async function main() {
   const project = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'voicebridge-npm-smoke-'));
   const npmCommands = []; let retained = false, manifest;
+  const probes = {};
   const npm = args => {
     const receipt = { command: args[0], returncode: null }; npmCommands.push(receipt);
     try {
@@ -24,7 +25,7 @@ async function main() {
       receipt.returncode = 0; return output;
     } catch (error) { receipt.returncode = error.status ?? null; receipt.signal = error.signal ?? null; throw error; }
   };
-  const result = status => ({ status, mode: selected.mode, package: manifest?.package, artifact: manifest?.artifact, source: manifest?.source, files: manifest ? Object.keys(manifest.files).length : 0, npmCommands, limits: ['not public registry', 'not native TUI', 'not real setup/inference/audio', 'not Pi registration/update/remove'] });
+  const result = status => ({ status, mode: selected.mode, ...probes, package: manifest?.package, artifact: manifest?.artifact, source: manifest?.source, files: manifest ? Object.keys(manifest.files).length : 0, npmCommands, limits: ['not public registry', 'not native TUI', 'not real setup/inference/audio', 'not Pi registration/update/remove'] });
   try {
     let archive;
     if (selected.mode === 'tarball') {
@@ -58,9 +59,26 @@ async function main() {
     assert.equal(installedManifest.name, manifest.package.name); assert.equal(installedManifest.version, manifest.package.version);
     assert.equal(fs.existsSync(path.join(clean, 'node_modules/@earendil-works/pi-coding-agent')), false, 'Pi host must not be installed as a peer');
     console.log(`PASS ${selected.mode === 'tarball' ? 'retained archive (no repack)' : 'actual npm pack'}: ${Object.keys(manifest.files).length} files; clean offline npm install; complete installed file set and bytes match the frozen source manifest.`);
-    process.stdout.write(execFileSync(process.execPath, [path.join(root, 'tests/voice-config-pi-api.mjs')], { cwd: root, env: { ...process.env, PI_VOICE_TEST_PACKAGE: installed }, shell: false, encoding: 'utf8', timeout: 120000, maxBuffer: 8 * 1024 * 1024 }));
+    const probe = (script, field) => {
+      try {
+        const output = execFileSync(process.execPath, [path.join(root, 'tests', script)], {
+          cwd: root, env: { ...process.env, PI_VOICE_TEST_PACKAGE: installed },
+          shell: false, encoding: 'utf8', timeout: 120000, maxBuffer: 8 * 1024 * 1024,
+        });
+        probes[field] = 0;
+        process.stdout.write(output);
+      } catch (error) {
+        probes[field] = error.status ?? null;
+        throw error;
+      }
+    };
+    probe('voice-config-pi-api.mjs', 'loaderReturncode');
+    if (selected.englishSetup) {
+      probe('voice-english-pi-api.mjs', 'englishSetupReturncode');
+      candidate.verifyInstalledPackage(installed, manifest);
+    }
     assert.deepEqual(candidate.fileIdentity(frozenArchive), { bytes: manifest.artifact.bytes, sha256: manifest.artifact.sha256 }, 'Qualified archive bytes changed');
-    const receipt = result('passed'); receipt.loaderReturncode = 0;
+    const receipt = result('passed');
     if (retained) fs.writeFileSync(path.join(selected.candidateDir, 'smoke-result.json'), JSON.stringify(receipt, null, 2) + '\n', { flag: 'wx' });
     console.log(`SMOKE_RECEIPT ${JSON.stringify(receipt)}`);
     console.log('NOT CHECKED public registry, real Pi registration/update/remove, native TUI, real setup/inference or physical audio.');

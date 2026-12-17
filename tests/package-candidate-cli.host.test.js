@@ -38,6 +38,7 @@ test('retained candidate is installed twice without repacking; invalid inputs ne
     fs.writeFileSync(path.join(shim, 'package.json'), JSON.stringify({name:'pi-voice-bridge',version:'0.0.0',files:[]}));
     const shimSmoke = path.join(shim, 'tests/npm-package-smoke.mjs');
     const second = run(shimSmoke, ['--tarball', archive, '--manifest', manifestPath], { ...env, PI_VOICE_TEST_GIT: path.join(temp, 'missing-git.exe') }, shim); assert.equal(second.status, 0); const b = receipt(second); assert.equal(b.status, 'passed'); assert.equal(b.mode, 'tarball'); assert.deepEqual(b.npmCommands.map(x => [x.command,x.returncode]), [['install',0]]); assert.equal(b.loaderReturncode, 0); assert.equal(sha(archive), before); assert.equal(sha(archive), manifest.artifact.sha256);
+    assert.equal(Object.hasOwn(b, 'englishSetupReturncode'), false, 'ordinary replay never claims English setup');
     const traceAfter = fs.readFileSync(trace, 'utf8'); const commands = traceAfter.trim().split('\n').map(JSON.parse); assert.deepEqual(commands.map(x => x[0]), ['pack','install','install']); for (const x of commands.filter(x => x[0] === 'install')) for (const flag of ['--offline','--ignore-scripts','--legacy-peer-deps']) assert.ok(x.includes(flag));
     console.log('ARCHIVE_HASH ' + JSON.stringify({before, after:sha(archive), expected:manifest.artifact.sha256})); console.log('NPM_TRACE ' + traceAfter);
     const malformed = path.join(temp, 'malformed.json'); fs.writeFileSync(malformed, '{');
@@ -46,6 +47,22 @@ test('retained candidate is installed twice without repacking; invalid inputs ne
     for (const [tar, man, diagnostic] of [[archive,path.join(temp,'missing.json'),/ENOENT/],[archive,malformed,/Invalid candidate manifest JSON/],[archive,invalid,/Invalid candidate size or SHA-256/],[tampered,manifestPath,/Candidate archive size or SHA-256 mismatch/]]) {
       const r = run(shimSmoke, ['--tarball',tar,'--manifest',man], env, shim); assert.notEqual(r.status, 0); assert.match(r.stderr, diagnostic); assert.deepEqual(receipt(r).npmCommands, []); assert.equal(fs.readFileSync(trace,'utf8'), traceAfter);
     }
+    // An English probe failure after a successful loader must not qualify the archive.
+    fs.writeFileSync(path.join(shim, 'tests', 'voice-english-pi-api.mjs'), `
+      import assert from 'node:assert/strict';
+      import path from 'node:path';
+      const root = process.env.PI_VOICE_TEST_PACKAGE;
+      assert.ok(path.isAbsolute(root));
+      assert.equal(path.basename(path.dirname(root)), 'node_modules');
+      process.exitCode = 73;
+    `);
+    const failed = run(shimSmoke, ['--tarball', archive, '--manifest', manifestPath, '--english-setup'], env, shim);
+    assert.notEqual(failed.status, 0);
+    const failedReceipt = receipt(failed);
+    assert.equal(failedReceipt.status, 'failed');
+    assert.equal(failedReceipt.loaderReturncode, 0);
+    assert.equal(failedReceipt.englishSetupReturncode, 73);
+    assert.deepEqual(failedReceipt.npmCommands, [{ command: 'install', returncode: 0 }]);
     assert.equal(sha(archive), before);
   } finally { fs.rmSync(temp, { recursive: true, force: true }); }
 });

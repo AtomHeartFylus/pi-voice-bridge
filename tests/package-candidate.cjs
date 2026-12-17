@@ -6,18 +6,25 @@ const crypto = require('node:crypto');
 const assert = require('node:assert/strict');
 const { execFileSync } = require('node:child_process');
 const MAX_BYTES = 32 * 1024 * 1024, MAX_JSON = 1024 * 1024, MAX_FILES = 512;
-const USAGE = 'Use: node tests/npm-package-smoke.mjs [--candidate-dir <absolute NEW directory> | --tarball <absolute archive> --manifest <absolute manifest>]';
+const USAGE = 'Use: node tests/npm-package-smoke.mjs [--candidate-dir <absolute NEW directory> | --tarball <absolute archive> --manifest <absolute manifest> [--english-setup]]';
 const absolute = value => typeof value === 'string' && path.isAbsolute(value) && !/[\x00-\x1f\x7f-\x9f]/.test(value);
 function parseSmokeArgs(args) {
   const values = {};
-  for (let index = 0; index < args.length; index += 2) {
-    const flag = args[index], value = args[index + 1];
+  let englishSetup = false;
+  for (let index = 0; index < args.length;) {
+    const flag = args[index++];
+    if (flag === '--english-setup' && !englishSetup) { englishSetup = true; continue; }
+    const value = args[index++];
     if (!['--candidate-dir', '--tarball', '--manifest'].includes(flag) || Object.hasOwn(values, flag) || !absolute(value)) throw Error(USAGE);
     values[flag] = value;
   }
   if (!args.length) return { mode: 'temporary' };
-  if (values['--candidate-dir'] && Object.keys(values).length === 1) return { mode: 'candidate', candidateDir: values['--candidate-dir'] };
-  if (!values['--candidate-dir'] && values['--tarball'] && values['--manifest'] && Object.keys(values).length === 2) return { mode: 'tarball', tarball: values['--tarball'], manifest: values['--manifest'] };
+  if (!englishSetup && values['--candidate-dir'] && Object.keys(values).length === 1) return { mode: 'candidate', candidateDir: values['--candidate-dir'] };
+  if (values['--tarball'] && values['--manifest'] && Object.keys(values).length === 2) {
+    const replay = { mode: 'tarball', tarball: values['--tarball'], manifest: values['--manifest'] };
+    if (englishSetup) replay.englishSetup = true;
+    return replay;
+  }
   throw Error(USAGE);
 }
 function readGitSource({ root, git, exec = execFileSync, required = false }) {
