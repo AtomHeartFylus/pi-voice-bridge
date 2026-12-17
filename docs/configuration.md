@@ -8,6 +8,14 @@ are preserved; review them in `/voice-settings`. For the ordinary review-first
 journey, follow the [quick start](../README.md#quick-start), including explicit
 preference activation before capture.
 
+The interactive extension can suggest `/voice-bridge config` once per loaded
+instance if a default model or Python executable is missing. This lightweight
+check is limited to enabled reference backends and package defaults on the
+Windows system drive. It skips configured locations and does not follow links
+inside the package. It does not save a preference, run diagnostics or start setup.
+Use `/voice-bridge doctor` after a capture failure to check the active
+configuration, including any custom paths.
+
 ## Choose the next recovery action
 
 Finish or cancel current voice activity before opening configuration or diagnostics;

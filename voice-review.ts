@@ -11,6 +11,7 @@ import { createSteeringCaptureScope } from './spike/voice-steering.mjs';
 import { VOICE_DEFAULTS, createVoiceSettingsStore, resolveVoiceSettings, buildVoiceRuntimeEnv } from './spike/voice-settings.mjs';
 import { openVoiceSettings } from './spike/voice-settings-ui.mjs';
 import { runtimeConfig } from './spike/runtime-config.mjs';
+import { missingDefaultAssets } from './spike/voice-diagnostics.mjs';
 import { BACKEND_ENV, parseBackendEnv } from './spike/backend-config.mjs';
 import { ORDINARY_SPEECH_LIMIT, planOrdinarySpeech } from './spike/speech-segments.mjs';
 import { createVoiceActivityWidget } from './spike/voice-activity-widget.mjs';
@@ -53,6 +54,7 @@ export function install(pi: any, deps: any = {}) {
   const matchesKey = deps.matchesKey ?? ((data: string, key: string) => data === ({ f6: '\x1b[17~', f7: '\x1b[18~', escape: '\x1b', enter: '\r' } as any)[key]);
   let runtimeEnv: any = { ...process.env }, activeSettings: any = { ...VOICE_DEFAULTS }, settingsOpen = false;
   const settingsStore = deps.settingsStore;
+  let setupHintShown = false;
   let configuration: any = null, diagnostics: any = null;
   const abortConfiguration = () => { configuration?.controller.abort(); diagnostics?.controller.abort(); };
   const speech = deps.speech ?? createConfiguredSpeech(() => runtimeEnv);
@@ -427,9 +429,10 @@ export function install(pi: any, deps: any = {}) {
     status(op, 'Cancellation requested — waiting for the audio process to close…');
     try { op.child.kill(); } catch {}
   };
-  const fresh = (op: any) => {
-    try { return running && !op.invalid && (!op.remote || (bindingEnabled && bindingCtx === op.ctx && op.bindingEpoch === bindingEpoch && controlOK(op.ctx) && (op.remote.settled || intentOK(op.remote)))) && op.ctx.mode === 'tui' && (op.steering || op.ctx.isIdle()) && !op.ctx.hasPendingMessages() && op.ctx.ui.getEditorText() === '' && op.ctx.sessionManager.getSessionId() === op.session && op.scope.permits(op.ctx); } catch { return false; }
+  const currentCaptureContext = (op: any) => {
+    try { return running && (!op.remote || (bindingEnabled && bindingCtx === op.ctx && op.bindingEpoch === bindingEpoch && controlOK(op.ctx) && (op.remote.settled || intentOK(op.remote)))) && op.ctx.mode === 'tui' && (op.steering || op.ctx.isIdle()) && !op.ctx.hasPendingMessages() && op.ctx.ui.getEditorText() === '' && op.ctx.sessionManager.getSessionId() === op.session && op.scope.permits(op.ctx); } catch { return false; }
   };
+  const fresh = (op: any) => !op.invalid && currentCaptureContext(op);
   const safe = (op: any) => active === op && fresh(op);
   const draftFresh = (draft: any) => {
     try { return running && !draft.op.invalid && draft.generation === terminalGeneration && draft.ctx.mode === 'tui' && draft.ctx.sessionManager.getSessionId() === draft.op.session && !draft.ctx.hasPendingMessages() && draft.op.scope.permits(draft.ctx) && draft.ctx.ui.getEditorText() === draft.text && (!draft.op.remote || (bindingEnabled && bindingCtx === draft.ctx && draft.op.bindingEpoch === bindingEpoch && controlOK(draft.ctx))); } catch { return false; }
@@ -529,6 +532,10 @@ export function install(pi: any, deps: any = {}) {
       if (pi.getFlag('voice-orchestrator') === 'on' || pi.getFlag('voice-orchestrator-reader') === 'on') ctx.ui.notify('--voice-orchestrator/--voice-orchestrator-reader are deprecated and have no effect. Use --voice-control on and --voice-reader on to opt in.', 'warning');
     } catch {}
     if (ctx.mode !== 'tui') return;
+    if (ctx.hasUI && !setupHintShown && missingDefaultAssets(activeSettings, deps.setupHintDefaults)) {
+      setupHintShown = true;
+      notify({ ctx }, 'VoiceBridge could not find default speech files. Run /voice-bridge config to choose or prepare backends.');
+    }
     try {
       offTerminal = ctx.ui.onTerminalInput((data: string) => {
         if (settingsOpen) return;
@@ -765,14 +772,15 @@ export function install(pi: any, deps: any = {}) {
     try {
       session = ctx.sessionManager.getSessionId(); leaf = ctx.sessionManager.getLeafId();
       child = spawn(process.execPath, [script, manual ? '--pi-ipc-manual' : '--pi-ipc'], { shell: false, windowsHide: true, stdio: ['ignore', 'ignore', 'ignore', 'ipc'], env });
-    } catch { if (remote) revokeIntent('error'); ctx.ui.notify('Voice startup failed.', 'error'); resumeReaderAfterCapture(); return; }
+    } catch { if (remote) revokeIntent('error'); ctx.ui.notify('Voice startup failed. Run /voice-bridge doctor to inspect the active configuration.', 'error'); resumeReaderAfterCapture(); return; }
     const op: any = { child, ctx, manual, remote, autoSend: manual && settings.autoSend && !controlFault, maxSeconds: settings.maxSeconds, controller: new AbortController(), invalid: false, phase: 'warm', result: null, session, leaf, steering, bindingEpoch, scope: steering ? (remote?.scope ?? createSteeringCaptureScope(ctx)) : createCaptureScope(ctx) };
     active = op; slots[slotKey] = op;
     if (manual && settings.autoSend && controlFault) { op.controlFaultNotified = true; notify(op, 'External voice control is unavailable; local dictation will require draft review.', 'warning'); }
     const timer = setTimeout(() => cancel(op), operationLifetimeMs(manual, op.maxSeconds));
     status(op, 'Preparing speech backend — microphone not yet active', 'preparing');
-    child.on('error', () => cancel(op));
-    child.on('disconnect', () => { if (!op.result) cancel(op); });
+    const failedChild = () => { if (!op.invalid) { op.childFailure = true; cancel(op); } };
+    child.on('error', failedChild);
+    child.on('disconnect', () => { if (!op.result) failedChild(); });
     child.on('message', (message: any) => {
       if (active !== op || op.invalid) return;
       if (message?.type === 'ready' && op.phase === 'warm' && Object.keys(message).length === 1) {
@@ -825,7 +833,9 @@ export function install(pi: any, deps: any = {}) {
         if (op.steering || ctx.isIdle()) deliverTranscript(op, op.result.text);
         else notify(op, 'Transcript not sent: context changed.', 'warning');
       } else if (accept && fresh(op) && op.result.noSpeech) notify(op, 'No speech detected.');
-      else if (op.invalid) notify(op, 'Dictation cancelled.');
+      else if ((op.childFailure || (!op.invalid && (code !== 0 || signal !== null))) && currentCaptureContext(op)) {
+        notify(op, 'Voice capture failed. Run /voice-bridge doctor to inspect the active configuration.', 'warning');
+      } else if (op.invalid) notify(op, 'Dictation cancelled.');
       else notify(op, 'Voice unavailable or result discarded.', 'warning');
       drainSpeech(); resumeReaderAfterCapture();
     });

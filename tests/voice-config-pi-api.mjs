@@ -44,6 +44,15 @@ try {
   runner.setUIContext(ui, 'tui');
   for (const [name, spec] of runner.getFlags()) if (spec.default !== undefined) runner.setFlagValue(name, spec.default);
   await runner.emit({ type: 'session_start', reason: 'startup' });
+  // A replay may target an older archive. Assert the new hint only for a
+  // source checkout with missing defaults, not an external package or runtime.
+  if (!process.env.PI_VOICE_TEST_PACKAGE && !process.env.PI_VOICE_STT_MODELS && !process.env.PI_VOICE_STT_ADAPTER &&
+      process.platform === 'win32' && path.parse(packageDirectory).root.toLowerCase() === path.parse(process.env.SystemRoot ?? '').root.toLowerCase() &&
+      !fs.lstatSync(path.join(packageDirectory, '.cache'), { throwIfNoEntry: false })) {
+    assert.equal(notices.filter(([text]) => text.includes('/voice-bridge config')).length, 1);
+    assert.equal(attempts, 0);
+    assert.equal(fs.existsSync(path.join(agentDir, 'voice-bridge.json')), false);
+  }
   const config = runner.getCommand('voice-bridge');
   assert.ok(config);
   assert.deepEqual(config.getArgumentCompletions('con'), [{ value: 'config', label: 'config' }]);

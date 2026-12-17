@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { runtimeRequire } from './runtime-config.mjs';
+import { runtimeConfig, runtimeRequire } from './runtime-config.mjs';
 import { BACKEND_ENV } from './backend-config.mjs';
 import { resolveVoiceSettings } from './voice-settings.mjs';
 
@@ -16,6 +16,38 @@ export const REFERENCE_MODEL_PINS = Object.freeze({
     Object.freeze(['voices-v1.0.bin', 28214398, 'bca610b8308e8d99f32e6fe4197e7ec01679264efed0cac9140fe9c29f1fbf7d', 'https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.1/voices-v1.0.bin']),
   ]),
 });
+
+// A hint, not a doctor run. Start at the loaded package, never at a
+// configured location. Do not follow links, open files or hash models.
+export function missingDefaultAssets(settings, defaults = runtimeConfig({}), filesystem = fs, systemRoot = process.env.SystemRoot) {
+  // A drive letter alone does not distinguish a local volume from a mapped
+  // share. Limit this optional check to the Windows system drive.
+  const drive = path.win32.parse(defaults.runtime).root;
+  if (!/^[a-z]:\\$/i.test(drive) || drive.toLowerCase() !== path.win32.parse(systemRoot ?? '').root.toLowerCase()) return false;
+  const missing = file => {
+    const relative = path.relative(defaults.runtime, file);
+    if (path.isAbsolute(relative) || relative.startsWith('..')) return false;
+    let current = defaults.runtime;
+    try {
+      for (const part of relative.split(path.sep)) {
+        current = path.join(current, part);
+        const info = filesystem.lstatSync(current);
+        if (info.isSymbolicLink()) return false;
+        if (current === file) return !info.isFile();
+      }
+    } catch (error) {
+      return error.code === 'ENOENT' || error.code === 'ENOTDIR';
+    }
+    return false;
+  };
+  const missingModel = (kind, dir) => REFERENCE_MODEL_PINS[kind].some(([name]) => missing(path.join(dir, name)));
+  if (settings.sttEnabled && !settings.sttAdapter && !settings.sttModels && missingModel('stt', defaults.models)) return true;
+  if (settings.ttsEnabled && !settings.ttsCommand && !settings.kokoroDir) {
+    return (!settings.python && missing(defaults.python)) || missingModel('tts', path.join(defaults.kokoro, 'models'));
+  }
+  return false;
+}
+
 const PATH_FIELDS = { runtime: 'sttRuntime', models: 'sttModels', kokoro: 'kokoroDir', python: 'python', controlHost: 'controlHost' };
 const SAFE_REASONS = new Set(['not a file', 'file missing or unreadable', 'size mismatch', 'sha256 mismatch', 'model unreadable', 'static requirement unavailable']);
 function validateSnapshot(config, sttEnabled, ttsEnabled) {

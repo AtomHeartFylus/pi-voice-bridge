@@ -28,7 +28,10 @@ test('wire acknowledgements survive remote toggle stop and capture close gates F
     c.closeFake = (code, signal) => { if (!c.closedFake) { c.closedFake = true; c.emit('close', code, signal); } };
     speechChildren.push(c); return c;
   };
-  install(pi, { speech: { busy: api.speechBusy, stop: api.stopSpeech, whenIdle: api.waitSpeechIdle,
+  // Both speech directions are supplied by this fixture. Do not infer their
+  // readiness from the presence or absence of the checkout's default assets.
+  const settingsStore = { read: () => ({ sttModels: path.resolve('fixture-models'), kokoroDir: path.resolve('fixture-kokoro') }) };
+  install(pi, { settingsStore, speech: { busy: api.speechBusy, stop: api.stopSpeech, whenIdle: api.waitSpeechIdle,
     startSegments: (segments, callbacks) => api.startSpeechSegments(segments, { ...callbacks, spawn: fakePython }) },
     matchesKey: () => false, isKeyRelease: () => false, isKeyRepeat: () => false,
     spawn: () => { assert.equal(api.speechBusy(), false, 'capture cannot overlap speech'); assert.equal(captureOpen, false); captureOpen = true;
@@ -43,6 +46,7 @@ test('wire acknowledgements survive remote toggle stop and capture close gates F
     assert.equal(api.speechBusy(), false, 'global speech slot released');
   });
   await events.session_start({}, ctx); await tick();
+  assert.deepEqual(notices, [], 'configured fixture starts silently');
   const final = (id, text) => { const message = { role: 'assistant', timestamp: Number(id), stopReason: 'stop', content: [{ type: 'text', text }] };
     branch.push({ type: 'message', id, message }); events.agent_end({ type: 'agent_end', messages: [message] }, ctx); events.agent_settled({ type: 'agent_settled', aborted: false }, ctx); };
   const emit = (c, ...messages) => c.stdout.emit('data', messages.map(m => JSON.stringify(m) + '\n').join(''));

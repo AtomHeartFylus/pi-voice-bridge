@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Suggest `/voice-bridge config` in the interactive terminal when default
+  reference assets are missing. Capture failures now point to
+  `/voice-bridge doctor`; no automatic setup or audio test is performed.
+
 ## 0.1.5 — 2026-12-17
 
 - Reorganize `/voice-settings` by task: Voice input, Spoken replies, Optional
