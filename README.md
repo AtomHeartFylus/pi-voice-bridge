@@ -126,7 +126,7 @@ From a reviewed source checkout, run the hardware-free Node suite with the [docu
 npm test
 ```
 
-No dependency installation is needed for this suite. See [Contributing](CONTRIBUTING.md) for host API, Python and package checks, and the [full Windows non-audio gate](docs/installation.md#reproducible-windows-development-gate) for their prerequisites. CI covers the host-free suite and package dry run, not the full gate or physical audio.
+No dependency installation is needed for this suite. See [Contributing](CONTRIBUTING.md) for host API, Python and package checks, and the [full Windows non-audio gate](docs/installation.md#reproducible-windows-development-gate) for their prerequisites. [CI](https://github.com/AtomHeartFylus/pi-voice-bridge/actions/workflows/checks.yml) runs the host-free suite and package dry run on pushes, pull requests and manual runs. Pull requests, pushes to `main` and manual runs also exercise the full Windows gate, including Pi integration and offline package installation. These checks do not use physical audio.
 
 The [tested environment matrix](docs/installation.md#scope-and-prerequisites) records specific verification baselines, **not an exhaustive Pi or Python version compatibility list**. Other versions may work; untested combinations are not covered by those results. Python requirements depend on the selected backend.
 

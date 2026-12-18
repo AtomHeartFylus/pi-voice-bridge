@@ -225,12 +225,12 @@ add a version only after all real-host probes and the complete gate pass on it.
 Pi 1.7.0 was the target through VoiceBridge 0.1.4. Pi 1.6.0 and 1.6.1 have not been
 reverified with the current dependency-layout harness. Earlier Pi 1.6.x receipts stay
 historical; each identified archive needs its own receipts for the stated host.
-The host-free GitHub workflow does not replace this complete gate.
+The fast host-free job alone does not replace this complete gate.
 
 Prepare trusted prerequisites separately: Node/npm from the official Node
 installation, the reviewed `@earendil-works/pi-coding-agent@1.10.0` package from
-npm, and Python 3.13.18 x64 from python.org (or the previously reviewed reference
-venv with its test dependencies), and an existing trusted Git executable for the
+npm, a reviewed CPython 3.13.18 x64 build (or the previously reviewed reference
+venv), and an existing trusted Git executable for the
 retained-candidate host test. Preserve installer/package integrity records.
 The gate does not download, install or repair missing prerequisites. A direct
 Python dependency pin is not a transitive lock; clean provisioning is a separate
@@ -265,9 +265,27 @@ silent skips. Real-host cases are separated from their neighboring fixture tests
 so the latter remain in the host-free suite.
 
 The full gate has seven stages: both Node suites, Python discovery, three real Pi API
-probes and offline package/loader smoke. The GitHub Windows workflow covers only
-the host-free suite and `npm pack --dry-run --ignore-scripts`; it does not qualify
-host compatibility, inference, audio or the full matrix.
+probes and offline package/loader smoke.
+
+**GitHub Actions.** The `hermetic` job runs the host-free suite and
+`npm pack --dry-run --ignore-scripts` on pushes, pull requests and manual runs.
+On pull requests, pushes to `main` and manual runs, the independent `windows-gate`
+job also runs the seven-stage gate on a Windows x64 runner. The workflow prepares
+its tools online, separately from the gate:
+
+- Node 24.18.0 supplies the bundled npm CLI. Git comes from the runner image.
+- The workflow checks the pinned Windows CPython archive from Astral's
+  `python-build-standalone` against its SHA-256 before extraction. No speech
+  engine or Python package installation is needed for discovery.
+- The private CI-only manifest and lockfile in `.github/ci/pi-host/` pin Pi 1.10.0
+  and its dependencies. The job copies both into a fresh runner directory and
+  uses `npm ci` there with lifecycle scripts and bin links disabled. Do not install
+  these dependencies in the extension root or ship them with VoiceBridge.
+
+The CI wrapper groups stage logs and rejects empty, skipped or unrecognized
+Node and Python suite summaries. Review counts and warnings as well. A successful
+run covers the checkout and its temporary package, not a separately packed release
+candidate, live provider, physical audio or public registry installation.
 
 The runner requires an existing reviewed Pi installation. By default,
 `PI_VOICE_PI_ROOT` is both the selected package and the self-contained copy root.
