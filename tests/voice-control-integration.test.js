@@ -140,7 +140,7 @@ test('receiver failure revokes remote capture, but a stale receiver cannot affec
 });
 
 test('bind failure warns without disabling local F6', async () => {
-  const f = await fixture({ fail: true }); assert.ok(f.notices.length); f.shortcuts.f6(f.ctx); assert.equal(f.children.length, 1); await shutdown(f);
+  const f = await fixture({ fail: true }); assert.ok(f.notices.some(n => /^External voice control unavailable: endpoint already occupied or startup error\.$/.test(n)), JSON.stringify(f.notices)); f.shortcuts.f6(f.ctx); assert.equal(f.children.length, 1); await shutdown(f);
 });
 
 test('busy remote-toggle opt-in waits for recording ACK and requests one steer only after close', async () => {
