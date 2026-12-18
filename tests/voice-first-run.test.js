@@ -11,7 +11,7 @@ const assets = [
   '.cache/kokoro/models/voices-v1.0.bin',
 ];
 
-async function fixture({ values = {}, mode = 'tui', hasUI = true, spawnFailure = false } = {}) {
+async function fixture({ values = {}, mode = 'tui', hasUI = true, spawnFailure = false, hintDefaults } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'voice-first-run-'));
   const { install } = await import('../voice-review.ts');
   const { createVoiceSettingsStore } = await import('../spike/voice-settings.mjs');
@@ -24,9 +24,9 @@ async function fixture({ values = {}, mode = 'tui', hasUI = true, spawnFailure =
   const pi = { registerFlag: (n, v) => { flags[n] = v.default; }, getFlag: n => flags[n], registerCommand() {}, registerShortcut: (n, v) => { shortcuts[n] = v.handler; }, on: (n, f) => { events[n] = f; } };
   const ctx = { mode, hasUI, isIdle: () => true, hasPendingMessages: () => false, sessionManager: { getSessionId: () => 's', getLeafId: () => 'l', getBranch: () => [] }, ui: { notify: text => notices.push(text), onTerminalInput: fn => { listener = fn; return () => { listener = undefined; }; }, getEditorText: () => '', setStatus() {}, setWidget() {} } };
   const kokoro = path.join(dir, '.cache/kokoro');
-  const setupHintDefaults = { runtime: dir, models: path.join(dir, '.cache/stt/models'), kokoro, python: path.join(kokoro, 'venv-py313/Scripts/python.exe') };
+  const setupHintDefaults = hintDefaults ?? { runtime: dir, models: path.join(dir, '.cache/stt/models'), kokoro, python: path.join(kokoro, 'venv-py313/Scripts/python.exe') };
   install(pi, { settingsStore: store, setupHintDefaults, spawn: () => { if (spawnFailure) throw Error('fixture'); const child = new EventEmitter(); child.connected = true; child.send = () => {}; child.kill = () => {}; children.push(child); return child; }, speech: { busy: () => false, stop: async () => true, whenIdle: async () => true } });
-  return { dir, key: data => listener(data), store, events, ctx, notices, shortcuts, children, start: () => events.session_start({}, ctx), close: async () => { await events.session_shutdown({}, ctx); for (const [k, v] of Object.entries(original)) if (v === undefined) delete process.env[k]; else process.env[k] = v; fs.rmSync(dir, { recursive: true, force: true }); } };
+  return { dir, key: data => listener(data), hasListener: () => typeof listener === 'function', store, events, ctx, notices, shortcuts, children, start: () => events.session_start({}, ctx), close: async () => { await events.session_shutdown({}, ctx); for (const [k, v] of Object.entries(original)) if (v === undefined) delete process.env[k]; else process.env[k] = v; fs.rmSync(dir, { recursive: true, force: true }); } };
 }
 
 test('fresh isolated profile receives one actionable setup notice without effects', async () => {
@@ -137,4 +137,18 @@ test('capture failure suggests doctor, but no-speech and cancellation do not', a
       assert.equal(f.notices.filter(n => n.includes('/voice-bridge doctor')).length, ['failure', 'error', 'disconnect'].includes(outcome) ? 1 : 0, outcome);
     } finally { await f.close(); }
   }
+});
+
+test('a failing hint check stays silent and keeps terminal controls', async () => {
+  // The hint is advisory: an unexpected failure must not abort session_start
+  // before F7/Esc are registered. A non-string runtime makes path parsing throw.
+  const f = await fixture({ hintDefaults: { runtime: 42 } });
+  try {
+    await f.start();
+    assert.equal(f.notices.some(n => n.includes('/voice-bridge config')), false);
+    assert.equal(f.hasListener(), true, 'terminal input handler must be registered');
+    await f.shortcuts.f6(f.ctx); assert.equal(f.children.length, 1);
+    f.key('\x1b'); f.children[0].emit('close', 0, null);
+    assert.deepEqual(f.notices, ['Dictation cancelled.']);
+  } finally { await f.close(); }
 });
