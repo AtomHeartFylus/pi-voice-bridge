@@ -443,15 +443,26 @@ async function runWorker(artifact, root, mode, phase) {
   try {
     await runner.emit({ type: 'session_start', reason: 'startup' });
     // The retained 0.1.5 entry predates the setup hint. A development pack can
-    // have the same version, so identify that entry by its frozen manifest hash.
+    // have the same version, so identify that entry by its frozen manifest hash
+    // (= sha256 of `git show v0.1.5:voice-review.ts`). Every other entry must
+    // show the hint whenever its documented precondition holds.
     const legacyEntry = crypto.hash('sha256', fs.readFileSync(path.join(artifact, 'voice-review.ts')), 'hex') ===
       'c47bd356a44c7e93d6ce9974a7d6f51a8159bd9e8c70edbc786044d719d75110';
     const systemDrive = path.parse(process.env.SystemRoot ?? '').root.toLowerCase();
-    const expectHint = !legacyEntry && mode === 'Both' && phase === 'setup' && path.parse(artifact).root.toLowerCase() === systemDrive;
+    const blankStart = mode === 'Both' && phase === 'setup';
+    const onSystemDrive = systemDrive !== '' && path.parse(artifact).root.toLowerCase() === systemDrive;
+    const expectHint = !legacyEntry && blankStart && onSystemDrive;
     assert.deepEqual(notices, expectHint ? [{ level: 'info',
       message: 'VoiceBridge could not find default speech files. Run /voice-bridge config to choose or prepare backends.' }] : []);
     assert.equal(seam.spawns.length, 0, 'Startup is not consent to spawn');
-    if (mode === 'Both' && phase === 'setup') report(`Blank profile startup: ${expectHint ? 'one setup hint' : 'silent'}, no spawn`);
+    if (blankStart) {
+      // Silence passes only for the legacy entry; otherwise state that the hint was not exercised.
+      const hint = legacyEntry ? { state: 'not-applicable', reason: 'retained 0.1.5 entry predates the hint' }
+        : onSystemDrive ? { state: 'checked' } : { state: 'not-checked', reason: 'installed package is not on the Windows system drive' };
+      report(`Blank profile startup: ${expectHint ? 'one setup hint' : 'silent'}, no spawn`);
+      if (hint.state === 'not-checked') console.log(`NOT CHECKED: first-run hint (${hint.reason})`);
+      console.log(`FIRST_RUN_HINT ${JSON.stringify({ probe: 'english', ...hint })}`);
+    }
     if (phase === 'setup') {
       if (mode === 'Both') assert.equal(fileBytes(), undefined, 'Both must start from a blank profile');
       else assertSaved(initial);

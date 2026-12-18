@@ -17,7 +17,7 @@ async function main() {
   const project = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'voicebridge-npm-smoke-'));
   const npmCommands = []; let retained = false, manifest;
-  const probes = {};
+  const probes = {}, firstRunHint = {};
   const npm = args => {
     const receipt = { command: args[0], returncode: null }; npmCommands.push(receipt);
     try {
@@ -25,7 +25,7 @@ async function main() {
       receipt.returncode = 0; return output;
     } catch (error) { receipt.returncode = error.status ?? null; receipt.signal = error.signal ?? null; throw error; }
   };
-  const result = status => ({ status, mode: selected.mode, ...probes, package: manifest?.package, artifact: manifest?.artifact, source: manifest?.source, files: manifest ? Object.keys(manifest.files).length : 0, npmCommands, limits: ['not public registry', 'not native TUI', 'not real setup/inference/audio', 'not Pi registration/update/remove'] });
+  const result = status => ({ status, mode: selected.mode, ...probes, ...(Object.keys(firstRunHint).length ? { firstRunHint } : {}), package: manifest?.package, artifact: manifest?.artifact, source: manifest?.source, files: manifest ? Object.keys(manifest.files).length : 0, npmCommands, limits: ['not public registry', 'not native TUI', 'not real setup/inference/audio', 'not Pi registration/update/remove'] });
   try {
     let archive;
     if (selected.mode === 'tarball') {
@@ -60,8 +60,9 @@ async function main() {
     assert.equal(fs.existsSync(path.join(clean, 'node_modules/@earendil-works/pi-coding-agent')), false, 'Pi host must not be installed as a peer');
     console.log(`PASS ${selected.mode === 'tarball' ? 'retained archive (no repack)' : 'actual npm pack'}: ${Object.keys(manifest.files).length} files; clean offline npm install; complete installed file set and bytes match the frozen source manifest.`);
     const probe = (script, field) => {
+      let output;
       try {
-        const output = execFileSync(process.execPath, [path.join(root, 'tests', script)], {
+        output = execFileSync(process.execPath, [path.join(root, 'tests', script)], {
           cwd: root, env: { ...process.env, PI_VOICE_TEST_PACKAGE: installed },
           shell: false, encoding: 'utf8', timeout: 120000, maxBuffer: 8 * 1024 * 1024,
         });
@@ -70,6 +71,12 @@ async function main() {
       } catch (error) {
         probes[field] = error.status ?? null;
         throw error;
+      }
+      // Record whether each probe exercised the first-run hint; a missing line is not a check.
+      for (const [, line] of output.matchAll(/^FIRST_RUN_HINT (\{.*\})\r?$/gm)) {
+        const { probe: name, ...hint } = JSON.parse(line);
+        assert.ok(['config', 'english'].includes(name) && !Object.hasOwn(firstRunHint, name), 'Unexpected first-run hint record');
+        firstRunHint[name] = hint;
       }
     };
     probe('voice-config-pi-api.mjs', 'loaderReturncode');
