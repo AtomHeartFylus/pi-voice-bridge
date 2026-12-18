@@ -18,7 +18,9 @@ async function fixture({ values = {}, mode = 'tui', hasUI = true, spawnFailure =
   const store = createVoiceSettingsStore({ file: path.join(dir, 'profile', 'voice-bridge.json') });
   let listener;
   const original = {};
-  for (const k of ['PI_VOICE_STT_RUNTIME', 'PI_VOICE_STT_MODELS', 'PI_VOICE_KOKORO_DIR', 'PI_VOICE_PYTHON', 'PI_VOICE_STT_ADAPTER', 'PI_VOICE_TTS_COMMAND', 'PI_VOICE_STT_OPTIONS', 'PI_VOICE_TTS_OPTIONS', 'PI_VOICE_TTS_ARGS']) { original[k] = process.env[k]; delete process.env[k]; }
+  for (const k of ['PI_VOICE_STT_RUNTIME', 'PI_VOICE_STT_MODELS', 'PI_VOICE_KOKORO_DIR', 'PI_VOICE_PYTHON', 'PI_VOICE_STT_ADAPTER', 'PI_VOICE_TTS_COMMAND', 'PI_VOICE_STT_OPTIONS', 'PI_VOICE_TTS_OPTIONS', 'PI_VOICE_TTS_ARGS', 'SystemRoot']) { original[k] = process.env[k]; delete process.env[k]; }
+  // The hint only covers the system drive; place this fixture there wherever the temp directory lives.
+  process.env.SystemRoot = path.win32.join(path.parse(dir).root, 'Windows');
   if (Object.keys(values).length) { fs.mkdirSync(path.dirname(store.file), { recursive: true }); store.update(values); }
   const flags = {}, events = {}, shortcuts = {}, notices = [], children = [];
   const pi = { registerFlag: (n, v) => { flags[n] = v.default; }, getFlag: n => flags[n], registerCommand() {}, registerShortcut: (n, v) => { shortcuts[n] = v.handler; }, on: (n, f) => { events[n] = f; } };

@@ -44,15 +44,53 @@ try {
   runner.setUIContext(ui, 'tui');
   for (const [name, spec] of runner.getFlags()) if (spec.default !== undefined) runner.setFlagValue(name, spec.default);
   await runner.emit({ type: 'session_start', reason: 'startup' });
-  // A replay may target an older archive. Assert the new hint only for a
-  // source checkout with missing defaults, not an external package or runtime.
-  if (!process.env.PI_VOICE_TEST_PACKAGE && !process.env.PI_VOICE_STT_MODELS && !process.env.PI_VOICE_STT_ADAPTER &&
-      process.platform === 'win32' && path.parse(packageDirectory).root.toLowerCase() === path.parse(process.env.SystemRoot ?? '').root.toLowerCase() &&
-      !fs.lstatSync(path.join(packageDirectory, '.cache'), { throwIfNoEntry: false })) {
-    assert.equal(notices.filter(([text]) => text.includes('/voice-bridge config')).length, 1);
+  // TS6: the first-run hint oracle (ON1) either runs or reports NOT CHECKED with its reason; it never skips silently.
+  // A replay may target an older archive, so an external package or runtime override is not asserted.
+  const hintCount = list => list.filter(([text]) => text.includes('/voice-bridge config')).length;
+  const onSystemDrive = dir => process.platform === 'win32' && path.parse(dir).root.toLowerCase() === path.parse(process.env.SystemRoot ?? '').root.toLowerCase();
+  const hasCache = dir => !!fs.lstatSync(path.join(dir, '.cache'), { throwIfNoEntry: false });
+  const blockers = [];
+  if (process.env.PI_VOICE_TEST_PACKAGE) blockers.push('external package replay; an older archive may predate the hint');
+  if (process.env.PI_VOICE_STT_MODELS || process.env.PI_VOICE_STT_ADAPTER) blockers.push('PI_VOICE_STT_MODELS/PI_VOICE_STT_ADAPTER override changes the defaults');
+  if (process.platform !== 'win32') blockers.push('not Windows');
+  let hint;
+  if (blockers.length) hint = { state: 'not-checked', reason: blockers.join('; ') };
+  else if (onSystemDrive(packageDirectory) && !hasCache(packageDirectory)) {
+    assert.equal(hintCount(notices), 1);
     assert.equal(attempts, 0);
     assert.equal(fs.existsSync(path.join(agentDir, 'voice-bridge.json')), false);
-  }
+    hint = { state: 'checked', via: 'checkout' };
+  } else if (onSystemDrive(temp)) {
+    // The checkout cannot show the hint (.cache present or off the system drive): load an isolated copy of
+    // the shipped sources, which has no .cache, on the system drive, through the same real loader/runner.
+    const copy = path.join(temp, 'shipped-copy');
+    fs.mkdirSync(copy);
+    for (const name of ['voice-review.ts', 'package.json', 'spike', 'resources']) {
+      if (fs.existsSync(path.join(packageDirectory, name))) fs.cpSync(path.join(packageDirectory, name), path.join(copy, name), { recursive: true, filter: source => !['.cache', 'node_modules', '__pycache__'].includes(path.basename(source)) });
+    }
+    assert.equal(hasCache(copy), false);
+    const isolatedLoader = new api.DefaultResourceLoader({ cwd, agentDir, settingsManager, additionalExtensionPaths: [copy], noSkills: true, noThemes: true, noPromptTemplates: true, noContextFiles: true });
+    await isolatedLoader.reload();
+    const isolated = isolatedLoader.getExtensions();
+    assert.deepEqual(isolated.errors, []);
+    assert.equal(isolated.extensions.length, 1);
+    assert.equal(fs.realpathSync(isolated.extensions[0].resolvedPath), fs.realpathSync(path.join(copy, 'voice-review.ts')));
+    const isolatedRunner = new ExtensionRunner(isolated.extensions, isolated.runtime, cwd, api.SessionManager.inMemory(cwd), new Proxy({}, { get(_target, key) { throw Error(`Model registry access forbidden: ${String(key)}`); } }));
+    const isolatedNotices = [], isolatedErrors = [];
+    isolatedRunner.onError(error => isolatedErrors.push(error));
+    isolatedRunner.setUIContext({ notify: (...args) => isolatedNotices.push(args), onTerminalInput: () => () => {}, setStatus() {}, setWidget() {}, getEditorText: () => '', setEditorText() {} }, 'tui');
+    for (const [name, spec] of isolatedRunner.getFlags()) if (spec.default !== undefined) isolatedRunner.setFlagValue(name, spec.default);
+    await isolatedRunner.emit({ type: 'session_start', reason: 'startup' });
+    await isolatedRunner.emit({ type: 'session_start', reason: 'startup' });
+    assert.equal(hintCount(isolatedNotices), 1, JSON.stringify(isolatedNotices));
+    assert.deepEqual(isolatedErrors, []);
+    assert.equal(attempts, 0);
+    assert.equal(fs.existsSync(path.join(agentDir, 'voice-bridge.json')), false);
+    await isolatedRunner.emit({ type: 'session_shutdown' });
+    hint = { state: 'checked', via: 'isolated copy', why: hasCache(packageDirectory) ? 'checkout has .cache' : 'checkout is off the system drive' };
+  } else hint = { state: 'not-checked', reason: 'neither the checkout nor the temp directory is on the Windows system drive' };
+  console.log(hint.state === 'checked' ? `PASS first-run hint: exactly one${hint.via === 'isolated copy' ? ', once per process' : ''}, no effects (${hint.via}${hint.why ? `; ${hint.why}` : ''}).` : `NOT CHECKED: first-run hint (${hint.reason})`);
+  console.log(`FIRST_RUN_HINT ${JSON.stringify({ probe: 'config', ...hint })}`);
   const config = runner.getCommand('voice-bridge');
   assert.ok(config);
   assert.deepEqual(config.getArgumentCompletions('con'), [{ value: 'config', label: 'config' }]);
