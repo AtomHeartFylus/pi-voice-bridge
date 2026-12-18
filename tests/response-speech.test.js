@@ -219,6 +219,37 @@ for (const batch of [false, true]) {
   });
 }
 
+// The bound counts UTF-16 code units across chunks (not per chunk, not bytes); the stream is decoded text, so chunks are strings.
+const rawChunks = { 'ASCII split': [['x'.repeat(1024), 'x'.repeat(1024)], ['x'.repeat(1025), 'x'.repeat(1024)]],
+  'two-byte (code units, not bytes)': [['\u00e9'.repeat(1024), '\u00e9'.repeat(1024)], ['\u00e9'.repeat(1025), '\u00e9'.repeat(1024)]],
+  'astral pairs (code units, not bytes)': [['\ud83d\ude00'.repeat(512), '\ud83d\ude00'.repeat(512)], ['\ud83d\ude00'.repeat(512) + 'x', '\ud83d\ude00'.repeat(512)]] };
+for (const batch of [false, true]) for (const [kind, [allowed, rejected]] of Object.entries(rawChunks)) {
+  test(`${batch ? 'batch' : 'single'} raw output bound spans chunks: ${kind} 2048 total allowed, 2049 rejected without LF`, async t => {
+    const f = await fixture(t);
+    const boundary = batch ? f.startSegments(['one']) : f.start('one');
+    const control = f.children.at(-1).child;
+    for (const chunk of allowed) control.stdout.emit('data', chunk);
+    assert.equal(control.kills, undefined, '2048 total units are allowed across chunks');
+    assert.equal(f.api.speechBusy(), true);
+    f.close(control); await boundary.closed;
+    const job = batch ? f.startSegments(['one']) : f.start('one');
+    const child = f.children.at(-1).child;
+    child.stdout.emit('data', rejected[0]);
+    assert.equal(child.kills, undefined, 'the first chunk alone is within the bound');
+    child.stdout.emit('data', rejected[1]);
+    assert.equal(child.kills, 1, '2049 total units must be rejected as soon as the crossing chunk arrives');
+    assert.equal(f.api.speechBusy(), true);
+    assert.throws(() => f.start('no overlap'), /busy/);
+    let closed = false; job.closed.then(() => { closed = true; });
+    await Promise.resolve(); assert.equal(closed, false);
+    f.close(child, null, 'SIGTERM');
+    assert.deepEqual(await job.closed, batch
+      ? { ok: false, reason: 'protocol', completedSegments: 0 }
+      : { ok: false, reason: 'protocol' });
+    assert.equal(f.api.speechBusy(), false);
+  });
+}
+
 test('compact CRLF batch error retains earlier playback acknowledgement until close', async t => {
   const f = await fixture(t), job = f.startSegments(['one', 'two']), child = f.children.at(-1).child;
   child.stdout.emit('data', '{"type":"synthesizing"}\r\n{"type":"speaking","index":0}\r\n{"type":"segment-done","index":0}\r\n{"type":"speaking","index":1}\r\n');

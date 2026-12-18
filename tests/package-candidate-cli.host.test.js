@@ -64,5 +64,31 @@ test('retained candidate is installed twice without repacking; invalid inputs ne
     assert.equal(failedReceipt.englishSetupReturncode, 73);
     assert.deepEqual(failedReceipt.npmCommands, [{ command: 'install', returncode: 0 }]);
     assert.equal(sha(archive), before);
+    // A passing English probe qualifies the archive and records its zero status; a probe that alters the installed tree after a clean loader must still fail the re-verification that follows it.
+    const stub = body => fs.writeFileSync(path.join(shim, 'tests', 'voice-english-pi-api.mjs'), `
+      import assert from 'node:assert/strict';
+      import fs from 'node:fs';
+      import path from 'node:path';
+      const root = process.env.PI_VOICE_TEST_PACKAGE;
+      assert.ok(path.isAbsolute(root));
+      assert.equal(path.basename(path.dirname(root)), 'node_modules');
+      ${body}
+    `);
+    stub('');
+    const passed = run(shimSmoke, ['--tarball', archive, '--manifest', manifestPath, '--english-setup'], env, shim);
+    assert.equal(passed.status, 0);
+    const passedReceipt = receipt(passed);
+    assert.equal(passedReceipt.status, 'passed'); assert.equal(passedReceipt.mode, 'tarball');
+    assert.equal(passedReceipt.loaderReturncode, 0); assert.equal(passedReceipt.englishSetupReturncode, 0);
+    assert.deepEqual(passedReceipt.npmCommands, [{ command: 'install', returncode: 0 }]);
+    assert.equal(sha(archive), before);
+    stub(`fs.writeFileSync(path.join(root, 'injected-after-loader.txt'), 'x');`);
+    const tamperedInstall = run(shimSmoke, ['--tarball', archive, '--manifest', manifestPath, '--english-setup'], env, shim);
+    assert.notEqual(tamperedInstall.status, 0);
+    assert.match(tamperedInstall.stderr, /Installed candidate file set differs/);
+    const tamperedReceipt = receipt(tamperedInstall);
+    assert.equal(tamperedReceipt.status, 'failed');
+    assert.equal(tamperedReceipt.loaderReturncode, 0); assert.equal(tamperedReceipt.englishSetupReturncode, 0);
+    assert.equal(sha(archive), before);
   } finally { fs.rmSync(temp, { recursive: true, force: true }); }
 });
