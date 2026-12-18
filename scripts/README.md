@@ -44,6 +44,19 @@ if ($LASTEXITCODE -ne 0) { throw 'Packaged English setup check failed.' }
 This optional check runs after offline installation, file verification and the
 normal Pi loader probe. Check the archive hash and both `loaderReturncode` and
 `englishSetupReturncode` in `SMOKE_RECEIPT`. A missing result is not a pass.
+
+For the first-run setup hint, inspect the optional `firstRunHint` field separately:
+
+- `firstRunHint.config.state` is `not-checked` during package replay because the
+  loader probe accepts older archives that may predate the hint.
+- With `--english-setup`, `firstRunHint.english.state` is `checked` when the
+  blank-profile probe verifies the hint, `not-checked` when the package is off
+  the Windows system drive, or `not-applicable` for the original pre-hint 0.1.5
+  entry (identified by its hash, not the version string alone).
+
+Read `reason` for either non-checked state. Only `checked` confirms the hint;
+neither a missing probe record nor a zero exit code alone establishes coverage.
+
 The wizard runs in isolated profiles against simulated speech components. This
 does not qualify real provisioning, recognition, playback, a live provider or
 the public registry. Do not reuse the result after changing packaged bytes.
