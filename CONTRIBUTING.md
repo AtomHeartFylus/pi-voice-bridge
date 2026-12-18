@@ -23,8 +23,13 @@ The complete Windows non-audio gate, exact reviewed tools and environment are in
 [installation and verification](docs/installation.md#reproducible-windows-development-gate).
 Missing prerequisites are not a reason to install dependencies automatically.
 Windows x64 is the qualified platform; host-free tests alone do not establish
-support for another platform or Pi version. The GitHub workflow runs only the
-host-free Node suite and package dry run, not the complete qualification gate.
+support for another platform or Pi version.
+
+The GitHub workflow runs the host-free Node suite and package dry run on every
+push, pull request and manual run. On pull requests, pushes to `main` and manual
+runs, a separate job prepares a locked test host and runs the full Windows gate.
+To diagnose failures, distinguish tool preparation from the grouped gate logs.
+CI dependencies are separate from the extension's runtime peers.
 
 Default to hardware-free fixtures. Real microphone, playback, inference, downloads
 and provider calls require separate scope and consent. Report checks actually run,

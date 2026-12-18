@@ -8,29 +8,75 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: non-audio-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    shell: pwsh
+
+env:
+  NPM_CONFIG_UPDATE_NOTIFIER: 'false'
+
 jobs:
   hermetic:
-    runs-on: windows-latest
+    runs-on: windows-2025
     timeout-minutes: 15
     env:
       PI_VOICE_PI_ROOT: ''
-      NPM_CONFIG_UPDATE_NOTIFIER: 'false'
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24.18.0'
-      # Pi supplies the SDK peers at runtime. The hermetic tests need no npm
-      # install, audio backend, model, microphone, playback or provider access.
+          package-manager-cache: false
       - name: Hermetic Node tests
-        shell: pwsh
         run: |
           npm test
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Inspect npm package contents without creating an archive
-        shell: pwsh
         run: |
           npm pack --dry-run --ignore-scripts --json
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+  windows-gate:
+    if: github.event_name != 'push' || github.ref == 'refs/heads/main'
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24.18.0'
+          package-manager-cache: false
+      - name: Prepare CPython 3.13.18 x64
+        run: |
+          # This patch release has no Windows x64 build in actions/python-versions.
+          $archive = Join-Path $env:RUNNER_TEMP 'cpython.tar.gz'
+          $url = 'https://github.com/astral-sh/python-build-standalone/releases/download/20261110/cpython-3.13.18%2B20261110-x86_64-pc-windows-msvc-install_only.tar.gz'
+          Invoke-WebRequest -Uri $url -OutFile $archive
+          if ((Get-FileHash -Algorithm SHA256 $archive).Hash -ne '7e93813bd362c6413f30788b248590e2f169df2d17dcac81aafbcc7a6eeb542c') {
+            throw 'Unexpected CPython archive SHA-256'
+          }
+          $runtime = New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'voice-python')
+          tar.exe -xzf $archive -C $runtime.FullName
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          "PI_VOICE_TEST_PYTHON=$(Join-Path $runtime.FullName 'python/python.exe')" >> $env:GITHUB_ENV
+      - name: Prepare locked Pi host outside the checkout
+        run: |
+          $npmCli = Join-Path (Split-Path (Get-Command node.exe).Source) 'node_modules/npm/bin/npm-cli.js'
+          $install = New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'voice-pi')
+          Copy-Item .github/ci/pi-host/package.json, .github/ci/pi-host/package-lock.json -Destination $install.FullName
+          node $npmCli ci --prefix $install.FullName --ignore-scripts --no-bin-links --no-audit --no-fund
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          "NPM_CLI_JS=$npmCli" >> $env:GITHUB_ENV
+          "PI_VOICE_PI_INSTALL_ROOT=$($install.FullName)" >> $env:GITHUB_ENV
+          "PI_VOICE_PI_ROOT=$(Join-Path $install.FullName 'node_modules/@earendil-works/pi-coding-agent')" >> $env:GITHUB_ENV
+          "PI_VOICE_TEST_GIT=$((Get-Command git.exe).Source)" >> $env:GITHUB_ENV
+      - name: Run the Windows non-audio gate and inspect suite results
+        run: ./.github/ci/run-gate.ps1

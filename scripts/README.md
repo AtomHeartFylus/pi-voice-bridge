@@ -17,10 +17,11 @@ to discover what it does.
 
 The full gate runs both Node suites before Python, three Pi API probes
 (steering, configuration and voice workflow) and offline package/loader checks
-(seven stages). The GitHub workflow is a smaller host-free
-check, not this qualification matrix. See the
+(seven stages). The [GitHub workflow](../.github/workflows/checks.yml) runs a
+separate fast host-free check and invokes this same gate on pull requests, pushes
+to `main` and manual runs. See the
 [gate guide](../docs/installation.md#reproducible-windows-development-gate) for
-prerequisites and limits.
+prerequisites, CI tool preparation and limits.
 
 The native transport smoke remains in place because the project's qualification
 workflow still uses it, regardless of whether it has been committed yet.
