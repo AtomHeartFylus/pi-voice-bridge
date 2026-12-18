@@ -225,3 +225,18 @@ test('invalid clock values do not produce samples or block draft delivery', asyn
   f.result(f.record(), 'Valid draft despite clock'); await tick();
   assert.equal(f.editor(), 'Valid draft despite clock'); assert.deepEqual(readings, []);
 });
+
+// TS7: a throwing clock survived the suite (mutant: no try/catch around the clock in timingNow). Backwards, NaN and
+// Infinity readings are already covered above; every read here throws, so no stage may emit.
+const invalidClocks = { throwing: () => () => { throw new Error('fixture clock failure'); } };
+for (const [kind, makeClock] of Object.entries(invalidClocks)) for (const auto of [false, true]) test(`a ${kind} clock leaves ${auto ? 'auto-send' : 'draft'} capture, delivery and playback unaffected and emits no sample`, async t => {
+  const readings = [];
+  const f = await fixture(t, { 'voice-auto-send': auto ? 'on' : 'off', timingNow: makeClock(), onTiming: reading => readings.push(reading) });
+  f.result(f.record(), 'Delivered despite clock'); await tick();
+  if (auto) assert.deepEqual(f.submissions, [{ text: 'Delivered despite clock', options: { expandPromptTemplates: false } }]);
+  else { assert.equal(f.editor(), 'Delivered despite clock'); assert.equal(f.submissions.length, 0); f.submitDraft(); }
+  f.end('Answer despite clock'); assert.equal(f.speeches.length, 1); assert.equal(f.speeches[0].text, 'Answer despite clock');
+  f.speeches[0].state('speaking'); f.key(esc); assert.equal(f.speeches[0].stops, 1);
+  f.closeSpeech(); await tick(); await tick();
+  assert.deepEqual(readings, []);
+});
